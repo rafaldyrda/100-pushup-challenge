@@ -1,0 +1,46 @@
+# Hundo Challenge
+
+100 push-ups a day, January 1–31, 2027, with friends. It's a web app that installs to the home screen on iPhone and Android.
+
+## Setup (once, by the organizer)
+
+### 1. Create the database
+1. Sign up at https://supabase.com and create a new project on the Free plan. Save the database password somewhere safe; the app doesn't need it.
+2. Open **SQL Editor**, paste in everything from `database/setup.sql`, and press **Run**. If Supabase warns about the query, that's expected: confirm it.
+3. The result shows **your invite code**. Write it down.
+4. In the project settings, find the **Project URL** (looks like `https://abcd.supabase.co`) and the **publishable** key (starts with `sb_publishable_`).
+
+### 2. Connect the app
+Put those two values in `config.js`. Both are meant to be public. **Never** put the *secret* or *service_role* key there.
+
+### 3. Put it online
+1. Create a **public** GitHub repository and upload everything in this folder, keeping the folders as they are.
+2. Go to **Settings > Pages**, choose **Deploy from a branch**, pick `main` and `/ (root)`, and save.
+3. After a minute or two, the page shows your app's link.
+
+### 4. Join first
+**The first person to join becomes the organizer.** Join before you share the code. Then tap your name, and **Share invite**.
+
+## Rules the app enforces
+- The day runs midnight to midnight in the time zone each player's phone had when they joined.
+- Most days at 100 wins; total push-ups break ties.
+- Extra push-ups count toward the total but don't carry to the next day.
+- A missed day shows as missed and restarts the streak. The player keeps going.
+- After midnight a day is locked. Only the organizer can change it.
+- Anything logged before January 1 is practice and doesn't count.
+- Days before someone joins count as missed, unless the organizer fixes them.
+
+## Organizer tools
+Tap your name: share the invite, fix a day, reset a PIN, remove a player.
+
+## Change the dates or goal
+In the Supabase SQL Editor (changing the goal also means editing the wording in `app.js`):
+
+    update private.challenge set start_date = '2027-02-01', end_date = '2027-02-28';
+
+The month grid is laid out for up to 31 days.
+
+## Security notes
+- PINs are stored hashed. Five wrong tries lock that name for 15 minutes.
+- The public key can only call the app's own functions. It can't read the tables.
+- Everyone in the group can see everyone's name, time zone and push-ups.

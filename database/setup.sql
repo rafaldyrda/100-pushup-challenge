@@ -1,0 +1,272 @@
+-- Hundo Challenge: database setup.
+-- Paste this whole file into the Supabase SQL Editor and press Run.
+-- It finishes by showing your invite code. Running it again is safe and keeps all data.
+
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
+create schema if not exists private;
+revoke all on schema private from public;
+
+-- ---------- Tables (all private: the app can only use the functions below) ----------
+create table if not exists private.challenge (
+  id int primary key default 1 check (id = 1),
+  start_date date not null,
+  end_date date not null,
+  goal int not null,
+  invite_code text not null
+);
+create table if not exists private.players (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  pin_hash text not null,
+  tz text not null,
+  is_organizer boolean not null default false,
+  failed int not null default 0,
+  locked_until timestamptz,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists players_name on private.players (lower(name));
+create unique index if not exists one_organizer on private.players (is_organizer) where is_organizer;
+create table if not exists private.sessions (
+  token_hash text primary key,
+  player_id uuid not null references private.players on delete cascade,
+  created_at timestamptz not null default now()
+);
+create table if not exists private.sets (
+  id uuid primary key,
+  player_id uuid not null references private.players on delete cascade,
+  day date not null,
+  reps int not null check (reps > 0),
+  created_at timestamptz not null default clock_timestamp()
+);
+create index if not exists sets_player_day on private.sets (player_id, day);
+alter table private.challenge enable row level security;
+alter table private.players   enable row level security;
+alter table private.sessions  enable row level security;
+alter table private.sets      enable row level security;
+
+-- Invite code: 8 characters, without look-alikes such as 0/O and 1/I.
+insert into private.challenge (id, start_date, end_date, goal, invite_code)
+select 1, '2027-01-01', '2027-01-31', 100,
+  (select string_agg(substr('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', get_byte(b, i) % 32 + 1, 1), '')
+   from (select extensions.gen_random_bytes(8) as b) r, generate_series(0, 7) i)
+on conflict (id) do nothing;
+
+-- ---------- Internal helpers ----------
+create or replace function private.clock() returns timestamptz
+language sql stable as $$ select now() $$;
+
+create or replace function private.hash_token(p_token text) returns text
+language sql immutable as $$ select encode(extensions.digest(coalesce(p_token, ''), 'sha256'), 'hex') $$;
+
+create or replace function private.err(p_code text, p_message text) returns json
+language sql immutable as $$ select json_build_object('error', p_code, 'message', p_message) $$;
+
+create or replace function private.whoami(p_token text) returns private.players
+language sql stable as $$
+  select p.* from private.players p join private.sessions s on s.player_id = p.id
+  where s.token_hash = private.hash_token(p_token)
+$$;
+
+create or replace function private.today_for(p_tz text) returns date
+language sql stable as $$ select (private.clock() at time zone p_tz)::date $$;
+
+create or replace function private.new_session(p_player uuid) returns text
+language plpgsql as $$
+declare v_token text := encode(extensions.gen_random_bytes(32), 'hex');
+begin
+  insert into private.sessions (token_hash, player_id) values (private.hash_token(v_token), p_player);
+  return v_token;
+end $$;
+
+-- Everything the home screen shows.
+create or replace function private.board(p_me private.players) returns json
+language sql stable as $$
+  with c as (select start_date, end_date, goal, invite_code from private.challenge),
+  p as (select pl.*, private.today_for(pl.tz) as today from private.players pl),
+  d as (select player_id, day, sum(reps)::int as total from private.sets group by 1, 2),
+  -- every challenge day that has begun for each player
+  cal as (
+    select p.id, g::date as day, g::date < p.today as closed, coalesce(d.total, 0) as total
+    from p cross join c
+    cross join lateral generate_series(c.start_date, least(p.today, c.end_date), interval '1 day') g
+    left join d on d.player_id = p.id and d.day = g::date
+  ),
+  lost as (select id, max(day) as day from cal cross join c where closed and total < c.goal group by id),
+  stat as (
+    select cal.id,
+      count(*) filter (where total >= c.goal)::int as done,
+      count(*) filter (where closed and total < c.goal)::int as missed,
+      count(*) filter (where total >= c.goal and (lost.day is null or cal.day > lost.day))::int as streak,
+      sum(total)::int as total,
+      json_object_agg(cal.day, total) as days
+    from cal cross join c left join lost on lost.id = cal.id group by cal.id
+  )
+  select json_build_object(
+    'me', p_me.id,
+    'today', private.today_for(p_me.tz),
+    'seconds_left', extract(epoch from
+       ((private.today_for(p_me.tz) + 1)::timestamp at time zone p_me.tz) - private.clock())::int,
+    'challenge', (select json_build_object('start', start_date, 'end', end_date, 'goal', goal,
+       'invite_code', case when p_me.is_organizer then invite_code end) from c),
+    'players', (select json_agg(json_build_object(
+       'id', p.id, 'name', p.name, 'tz', p.tz, 'organizer', p.is_organizer, 'today', p.today,
+       'sets', coalesce((select json_agg(json_build_object('id', s.id, 'reps', s.reps) order by s.created_at)
+                from private.sets s where s.player_id = p.id and s.day = p.today), '[]'::json),
+       'done', coalesce(stat.done, 0), 'missed', coalesce(stat.missed, 0),
+       'streak', coalesce(stat.streak, 0), 'total', coalesce(stat.total, 0),
+       'days', coalesce(stat.days, '{}'::json)) order by p.created_at)
+     from p left join stat on stat.id = p.id)
+  )
+$$;
+
+-- ---------- Functions the app calls ----------
+create or replace function public.join_challenge(p_code text, p_name text, p_pin text, p_tz text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_name text := regexp_replace(trim(coalesce(p_name, '')), '\s+', ' ', 'g'); v_me private.players;
+begin
+  perform 1 from private.challenge for update;  -- one join at a time
+  if not exists (select 1 from private.challenge
+     where invite_code = upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g'))) then
+    return private.err('code', 'That invite code isn''t right. Check it with your organizer.');
+  end if;
+  if length(v_name) not between 1 and 20 then
+    return private.err('name', 'Pick a name with 1 to 20 characters.'); end if;
+  if coalesce(p_pin, '') !~ '^[0-9]{6}$' then
+    return private.err('pin', 'Your PIN needs exactly 6 digits.'); end if;
+  if not exists (select 1 from pg_catalog.pg_timezone_names where name = p_tz) then
+    return private.err('tz', 'Your phone''s time zone wasn''t recognized.'); end if;
+  if exists (select 1 from private.players where lower(name) = lower(v_name)) then
+    return private.err('taken', 'Someone already uses that name. If it''s you, sign in instead.'); end if;
+  if (select count(*) from private.players) >= 50 then
+    return private.err('full', 'This challenge is full.'); end if;
+  insert into private.players (name, pin_hash, tz, is_organizer)
+  values (v_name, extensions.crypt(p_pin, extensions.gen_salt('bf', 10)), p_tz,
+          not exists (select 1 from private.players where is_organizer))
+  returning * into v_me;
+  return json_build_object('token', private.new_session(v_me.id), 'board', private.board(v_me));
+end $$;
+
+create or replace function public.sign_in(p_name text, p_pin text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players;
+begin
+  select * into v_me from private.players
+   where lower(name) = lower(regexp_replace(trim(coalesce(p_name, '')), '\s+', ' ', 'g')) for update;
+  if not found then return private.err('login', 'That name and PIN don''t match.'); end if;
+  if v_me.locked_until > private.clock() then
+    return private.err('locked', 'Too many wrong tries. Wait 15 minutes, or ask your organizer to reset your PIN.');
+  end if;
+  if v_me.pin_hash <> extensions.crypt(coalesce(p_pin, ''), v_me.pin_hash) then
+    update private.players set
+      failed = case when failed >= 4 then 0 else failed + 1 end,
+      locked_until = case when failed >= 4 then private.clock() + interval '15 minutes' end
+    where id = v_me.id;
+    return private.err('login', 'That name and PIN don''t match.');
+  end if;
+  update private.players set failed = 0, locked_until = null where id = v_me.id;
+  return json_build_object('token', private.new_session(v_me.id), 'board', private.board(v_me));
+end $$;
+
+create or replace function public.sign_out(p_token text) returns json
+language sql security definer set search_path = '' as $$
+  delete from private.sessions where token_hash = private.hash_token(p_token);
+  select json_build_object('ok', true);
+$$;
+
+create or replace function public.get_board(p_token text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token);
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  return private.board(v_me);
+end $$;
+
+-- The app makes up p_id, so a retry after a dropped connection can't count twice.
+create or replace function public.log_set(p_token text, p_id uuid, p_reps int) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token); v_day date;
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if p_id is null or p_reps is null or p_reps not between 1 and 500 then
+    return private.err('reps', 'Enter a number from 1 to 500.'); end if;
+  v_day := private.today_for(v_me.tz);
+  if v_day > (select end_date from private.challenge) then
+    return private.err('over', 'The challenge has finished.'); end if;
+  insert into private.sets (id, player_id, day, reps) values (p_id, v_me.id, v_day, p_reps)
+  on conflict (id) do nothing;
+  return private.board(v_me);
+end $$;
+
+create or replace function public.undo_set(p_token text, p_id uuid) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token);
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  delete from private.sets where id = p_id and player_id = v_me.id and day = private.today_for(v_me.tz)
+    and day <= (select end_date from private.challenge);
+  return private.board(v_me);
+end $$;
+
+-- ---------- Organizer only ----------
+create or replace function public.organizer_set_day(p_token text, p_player uuid, p_day date, p_total int) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token); v_tz text;
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
+  select tz into v_tz from private.players where id = p_player;
+  if v_tz is null then return private.err('player', 'That player is no longer in the challenge.'); end if;
+  if p_total is null or p_total not between 0 and 5000 then
+    return private.err('reps', 'Enter a total from 0 to 5000.'); end if;
+  if p_day is null or p_day > private.today_for(v_tz)
+     or not exists (select 1 from private.challenge where p_day between start_date and end_date) then
+    return private.err('day', 'Pick a challenge day that has already started.'); end if;
+  delete from private.sets where player_id = p_player and day = p_day;
+  if p_total > 0 then
+    insert into private.sets (id, player_id, day, reps) values (gen_random_uuid(), p_player, p_day, p_total);
+  end if;
+  return private.board(v_me);
+end $$;
+
+create or replace function public.organizer_reset_pin(p_token text, p_player uuid, p_pin text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token);
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
+  if coalesce(p_pin, '') !~ '^[0-9]{6}$' then
+    return private.err('pin', 'The PIN needs exactly 6 digits.'); end if;
+  update private.players set pin_hash = extensions.crypt(p_pin, extensions.gen_salt('bf', 10)),
+    failed = 0, locked_until = null where id = p_player;
+  if not found then return private.err('player', 'That player is no longer in the challenge.'); end if;
+  if p_player <> v_me.id then delete from private.sessions where player_id = p_player; end if;
+  return private.board(v_me);
+end $$;
+
+create or replace function public.organizer_remove_player(p_token text, p_player uuid) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token);
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
+  if p_player = v_me.id then return private.err('player', 'You can''t remove yourself.'); end if;
+  delete from private.players where id = p_player;
+  return private.board(v_me);
+end $$;
+
+revoke all on all functions in schema private from public;
+do $$
+declare f regprocedure;
+begin
+  for f in select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname in ('join_challenge','sign_in','sign_out','get_board','log_set',
+      'undo_set','organizer_set_day','organizer_reset_pin','organizer_remove_player')
+  loop
+    execute format('revoke all on function %s from public', f);
+    execute format('grant execute on function %s to anon', f);
+  end loop;
+end $$;
+notify pgrst, 'reload schema';
+
+select invite_code as "Your invite code" from private.challenge;
