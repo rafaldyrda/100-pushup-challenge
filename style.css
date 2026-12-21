@@ -1,5 +1,6 @@
 /* Colours follow competition weight plates: green 10, blue 20, red 25. */
 @font-face{font-family:Archivo;src:url(fonts/archivo.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%;font-display:swap}
+@font-face{font-family:Archivo;src:url(fonts/archivo-ext.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%;font-display:swap;unicode-range:U+0100-02BA,U+1E00-1E9F,U+2C60-2C7F}
 :root{--floor:#dde4e7;--chalk:#f7f9f9;--iron:#1d262c;--steel:#4f5d66;--groove:#bac5ca;--red:#c51f30;--blue:#0c55a3;--green:#0c7440;color-scheme:light}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
@@ -92,3 +93,8 @@ dialog form{margin-top:14px}
 @media (max-width:350px){#app{padding-left:14px;padding-right:14px}.plate{font-size:20px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
 .nb{white-space:nowrap}
+.langs{display:flex;gap:18px;margin-top:4px}
+.gate .langs{justify-content:flex-end;margin:0 0 5vh}
+.gate{padding-top:0}
+.langs button{background:none;border:0;padding:10px 0;min-height:44px;border-bottom:3px solid transparent;font-weight:600;color:var(--steel)}
+.langs button[aria-pressed=true]{color:var(--iron);border-color:var(--iron);font-weight:800}

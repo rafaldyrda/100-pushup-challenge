@@ -30,11 +30,14 @@ Put those two values in `config.js`. Both are meant to be public. **Never** put 
 - Anything logged before January 1 is practice and doesn't count.
 - Days before someone joins count as missed, unless the organizer fixes them.
 
+## Languages
+English and Polish. The app follows the phone's language, and players can switch on the sign-in screen or by tapping their name. To change a translation, edit `lang.js`.
+
 ## Organizer tools
 Tap your name: share the invite, fix a day, reset a PIN, remove a player.
 
 ## Change the dates or goal
-In the Supabase SQL Editor (changing the goal also means editing the wording in `app.js`):
+In the Supabase SQL Editor (changing the goal also means editing the wording in `app.js` and `lang.js`):
 
     update private.challenge set start_date = '2027-02-01', end_date = '2027-02-28';
 
