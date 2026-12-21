@@ -1,6 +1,6 @@
 -- Hundo Challenge: database setup.
 -- Paste this whole file into the Supabase SQL Editor and press Run.
--- It finishes by showing your invite code. Running it again is safe and keeps all data.
+-- It finishes by showing the invite code of the first challenge. Running it again is safe and keeps all data.
 
 create schema if not exists extensions;
 create extension if not exists pgcrypto with schema extensions;
@@ -25,8 +25,6 @@ create table if not exists private.players (
   locked_until timestamptz,
   created_at timestamptz not null default now()
 );
-create unique index if not exists players_name on private.players (lower(name));
-create unique index if not exists one_organizer on private.players (is_organizer) where is_organizer;
 create table if not exists private.sessions (
   token_hash text primary key,
   player_id uuid not null references private.players on delete cascade,
@@ -42,6 +40,18 @@ create table if not exists private.sets (
 -- Optional money pot. The app only tracks who is in; it never handles money.
 alter table private.players add column if not exists in_pot boolean not null default false;
 alter table private.challenge add column if not exists stake int not null default 100;
+-- Many challenges can run side by side. Each player belongs to one.
+alter table private.challenge drop constraint if exists challenge_id_check;
+create sequence if not exists private.challenge_ids start 2 owned by private.challenge.id;
+alter table private.challenge alter column id set default nextval('private.challenge_ids');
+alter table private.challenge add column if not exists created_at timestamptz not null default now();
+create unique index if not exists challenge_code on private.challenge (invite_code);
+alter table private.players add column if not exists challenge_id int not null default 1 references private.challenge on delete cascade;
+alter table private.players alter column challenge_id drop default;
+drop index if exists private.players_name;
+drop index if exists private.one_organizer;
+create unique index if not exists players_name_each on private.players (challenge_id, lower(name));
+create unique index if not exists organizer_each on private.players (challenge_id) where is_organizer;
 create index if not exists sets_player_day on private.sets (player_id, day);
 alter table private.challenge enable row level security;
 alter table private.players   enable row level security;
@@ -49,10 +59,14 @@ alter table private.sessions  enable row level security;
 alter table private.sets      enable row level security;
 
 -- Invite code: 8 characters, without look-alikes such as 0/O and 1/I.
+create or replace function private.new_code() returns text
+language sql volatile as $$
+  select string_agg(substr('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', get_byte(b, i) % 32 + 1, 1), '')
+  from (select extensions.gen_random_bytes(8) as b) r, generate_series(0, 7) i
+$$;
+
 insert into private.challenge (id, start_date, end_date, goal, invite_code)
-select 1, '2027-01-01', '2027-01-31', 100,
-  (select string_agg(substr('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', get_byte(b, i) % 32 + 1, 1), '')
-   from (select extensions.gen_random_bytes(8) as b) r, generate_series(0, 7) i)
+values (1, '2027-01-01', '2027-01-31', 100, private.new_code())
 on conflict (id) do nothing;
 
 -- ---------- Internal helpers ----------
@@ -87,10 +101,10 @@ end $$;
 -- Extras decide the ranking only once the last player's final day is over.
 create or replace function private.board(p_me private.players) returns json
 language sql stable as $$
-  with c as (select start_date, end_date, goal, invite_code, stake from private.challenge),
-  p as (select pl.*, private.today_for(pl.tz) as today from private.players pl),
+  with c as (select start_date, end_date, goal, invite_code, stake from private.challenge where id = p_me.challenge_id),
+  p as (select pl.*, private.today_for(pl.tz) as today from private.players pl where pl.challenge_id = p_me.challenge_id),
   f as (select coalesce(min(p.today) > (select end_date from c), false) as final from p),
-  d as (select player_id, day, sum(reps)::int as total from private.sets group by 1, 2),
+  d as (select s.player_id, s.day, sum(s.reps)::int as total from private.sets s join p on p.id = s.player_id group by 1, 2),
   -- every challenge day that has begun for each player
   cal as (
     select p.id, g::date as day, g::date < p.today as closed, coalesce(d.total, 0) as total
@@ -146,42 +160,76 @@ language sql stable as $$
 $$;
 
 -- ---------- Functions the app calls ----------
-drop function if exists public.join_challenge(text, text, text, text);
-create or replace function public.join_challenge(p_code text, p_name text, p_pin text, p_tz text, p_pot boolean default false) returns json
-language plpgsql security definer set search_path = '' as $$
+create or replace function private.add_player(p_challenge private.challenge, p_name text, p_pin text, p_tz text, p_pot boolean) returns json
+language plpgsql as $$
 declare v_name text := regexp_replace(trim(coalesce(p_name, '')), '\s+', ' ', 'g'); v_me private.players;
 begin
-  perform 1 from private.challenge for update;  -- one join at a time
-  if not exists (select 1 from private.challenge
-     where invite_code = upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g'))) then
-    return private.err('code', 'That invite code isn''t right. Check it with your organizer.');
-  end if;
   if length(v_name) not between 1 and 20 then
     return private.err('name', 'Pick a name with 1 to 20 characters.'); end if;
   if coalesce(p_pin, '') !~ '^[0-9]{6}$' then
     return private.err('pin', 'Your PIN needs exactly 6 digits.'); end if;
   if not exists (select 1 from pg_catalog.pg_timezone_names where name = p_tz) then
     return private.err('tz', 'Your phone''s time zone wasn''t recognized.'); end if;
-  if exists (select 1 from private.players where lower(name) = lower(v_name)) then
+  if exists (select 1 from private.players where challenge_id = p_challenge.id and lower(name) = lower(v_name)) then
     return private.err('taken', 'Someone already uses that name. If it''s you, sign in instead.'); end if;
-  if (select count(*) from private.players) >= 50 then
+  if (select count(*) from private.players where challenge_id = p_challenge.id) >= 50 then
     return private.err('full', 'This challenge is full.'); end if;
-  if p_pot and private.today_for(p_tz) >= (select start_date from private.challenge) then
+  if p_pot and private.today_for(p_tz) >= p_challenge.start_date then
     return private.err('pot', 'The money pot closed when the challenge started. Untick it to join.'); end if;
-  insert into private.players (name, pin_hash, tz, in_pot, is_organizer)
-  values (v_name, extensions.crypt(p_pin, extensions.gen_salt('bf', 10)), p_tz, coalesce(p_pot, false),
-          not exists (select 1 from private.players where is_organizer))
+  insert into private.players (challenge_id, name, pin_hash, tz, in_pot, is_organizer)
+  values (p_challenge.id, v_name, extensions.crypt(p_pin, extensions.gen_salt('bf', 10)), p_tz, coalesce(p_pot, false),
+          not exists (select 1 from private.players where challenge_id = p_challenge.id and is_organizer))
   returning * into v_me;
   return json_build_object('token', private.new_session(v_me.id), 'board', private.board(v_me));
 end $$;
 
-create or replace function public.sign_in(p_name text, p_pin text) returns json
+drop function if exists public.join_challenge(text, text, text, text);
+create or replace function public.join_challenge(p_code text, p_name text, p_pin text, p_tz text, p_pot boolean default false) returns json
 language plpgsql security definer set search_path = '' as $$
-declare v_me private.players;
+declare v_challenge private.challenge;
 begin
-  select * into v_me from private.players
-   where lower(name) = lower(regexp_replace(trim(coalesce(p_name, '')), '\s+', ' ', 'g')) for update;
-  if not found then return private.err('login', 'That name and PIN don''t match.'); end if;
+  select * into v_challenge from private.challenge
+   where invite_code = upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g')) for update;  -- one join at a time
+  if not found then
+    return private.err('code', 'That invite code isn''t right. Check it with your organizer.'); end if;
+  return private.add_player(v_challenge, p_name, p_pin, p_tz, p_pot);
+end $$;
+
+-- Start a new challenge for a whole calendar month. Whoever starts it is its organizer.
+create or replace function public.create_challenge(p_month date, p_name text, p_pin text, p_tz text, p_pot boolean default false) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_challenge private.challenge; v_start date := date_trunc('month', p_month)::date; v_today date; v_result json;
+begin
+  if not exists (select 1 from pg_catalog.pg_timezone_names where name = p_tz) then
+    return private.err('tz', 'Your phone''s time zone wasn''t recognized.'); end if;
+  v_today := private.today_for(p_tz);
+  if v_start is null or v_start < v_today or v_start > v_today + 370 then
+    return private.err('month', 'Pick a month that hasn''t started yet.'); end if;
+  -- Anyone can start a challenge, so keep a lid on floods of fake ones.
+  if (select count(*) from private.challenge where created_at > now() - interval '1 day') >= 30
+     or (select count(*) from private.challenge) >= 1000 then
+    return private.err('busy', 'Too many new challenges right now. Try again tomorrow.'); end if;
+  insert into private.challenge (start_date, end_date, goal, invite_code)
+  values (v_start, (v_start + interval '1 month - 1 day')::date, 100, private.new_code())
+  returning * into v_challenge;
+  v_result := private.add_player(v_challenge, p_name, p_pin, p_tz, p_pot);
+  if v_result->>'error' is not null then delete from private.challenge where id = v_challenge.id; end if;
+  return v_result;
+end $$;
+
+-- The code is only needed when the same name exists in more than one challenge.
+drop function if exists public.sign_in(text, text);
+create or replace function public.sign_in(p_name text, p_pin text, p_code text default null) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players; v_ids uuid[]; v_code text := upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g'));
+begin
+  select array_agg(p.id) into v_ids from private.players p join private.challenge c on c.id = p.challenge_id
+   where lower(p.name) = lower(regexp_replace(trim(coalesce(p_name, '')), '\s+', ' ', 'g'))
+     and (v_code = '' or c.invite_code = v_code);
+  if v_ids is null then return private.err('login', 'That name and PIN don''t match.'); end if;
+  if cardinality(v_ids) > 1 then
+    return private.err('which', 'That name is used in more than one challenge. Add your invite code.'); end if;
+  select * into v_me from private.players where id = v_ids[1] for update;
   if v_me.locked_until > private.clock() then
     return private.err('locked', 'Too many wrong tries. Wait 15 minutes, or ask your organizer to reset your PIN.');
   end if;
@@ -219,7 +267,7 @@ begin
   if p_id is null or p_reps is null or p_reps not between 1 and 500 then
     return private.err('reps', 'Enter a number from 1 to 500.'); end if;
   v_day := private.today_for(v_me.tz);
-  if v_day > (select end_date from private.challenge) then
+  if v_day > (select end_date from private.challenge where id = v_me.challenge_id) then
     return private.err('over', 'The challenge has finished.'); end if;
   insert into private.sets (id, player_id, day, reps) values (p_id, v_me.id, v_day, p_reps)
   on conflict (id) do nothing;
@@ -232,7 +280,7 @@ declare v_me private.players := private.whoami(p_token);
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
   delete from private.sets where id = p_id and player_id = v_me.id and day = private.today_for(v_me.tz)
-    and day <= (select end_date from private.challenge);
+    and day <= (select end_date from private.challenge where id = v_me.challenge_id);
   return private.board(v_me);
 end $$;
 
@@ -242,7 +290,7 @@ language plpgsql security definer set search_path = '' as $$
 declare v_me private.players := private.whoami(p_token);
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
-  if private.today_for(v_me.tz) >= (select start_date from private.challenge) then
+  if private.today_for(v_me.tz) >= (select start_date from private.challenge where id = v_me.challenge_id) then
     return private.err('pot', 'The money pot closed when the challenge started.'); end if;
   update private.players set in_pot = coalesce(p_in, false) where id = v_me.id;
   return private.board(v_me);
@@ -255,12 +303,12 @@ declare v_me private.players := private.whoami(p_token); v_tz text;
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
   if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
-  select tz into v_tz from private.players where id = p_player;
+  select tz into v_tz from private.players where id = p_player and challenge_id = v_me.challenge_id;
   if v_tz is null then return private.err('player', 'That player is no longer in the challenge.'); end if;
   if p_total is null or p_total not between 0 and 5000 then
     return private.err('reps', 'Enter a total from 0 to 5000.'); end if;
   if p_day is null or p_day > private.today_for(v_tz)
-     or not exists (select 1 from private.challenge where p_day between start_date and end_date) then
+     or not exists (select 1 from private.challenge where id = v_me.challenge_id and p_day between start_date and end_date) then
     return private.err('day', 'Pick a challenge day that has already started.'); end if;
   delete from private.sets where player_id = p_player and day = p_day;
   if p_total > 0 then
@@ -278,7 +326,7 @@ begin
   if coalesce(p_pin, '') !~ '^[0-9]{6}$' then
     return private.err('pin', 'The PIN needs exactly 6 digits.'); end if;
   update private.players set pin_hash = extensions.crypt(p_pin, extensions.gen_salt('bf', 10)),
-    failed = 0, locked_until = null where id = p_player;
+    failed = 0, locked_until = null where id = p_player and challenge_id = v_me.challenge_id;
   if not found then return private.err('player', 'That player is no longer in the challenge.'); end if;
   if p_player <> v_me.id then delete from private.sessions where player_id = p_player; end if;
   return private.board(v_me);
@@ -291,7 +339,7 @@ begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
   if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
   if p_player = v_me.id then return private.err('player', 'You can''t remove yourself.'); end if;
-  delete from private.players where id = p_player;
+  delete from private.players where id = p_player and challenge_id = v_me.challenge_id;
   return private.board(v_me);
 end $$;
 
@@ -300,7 +348,7 @@ do $$
 declare f regprocedure;
 begin
   for f in select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'public' and p.proname in ('join_challenge','sign_in','sign_out','get_board','log_set',
+    where n.nspname = 'public' and p.proname in ('join_challenge','create_challenge','sign_in','sign_out','get_board','log_set',
       'undo_set','set_pot','organizer_set_day','organizer_reset_pin','organizer_remove_player')
   loop
     execute format('revoke all on function %s from public', f);
@@ -309,4 +357,4 @@ begin
 end $$;
 notify pgrst, 'reload schema';
 
-select invite_code as "Your invite code" from private.challenge;
+select invite_code as "Your invite code" from private.challenge where id = 1;

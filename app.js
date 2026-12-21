@@ -46,7 +46,7 @@ function accept(b) {
 }
 
 function handle(err) {
-  if (err.code === "session") { store.set(null); board = null; version++; if (sheet.open) sheet.close(); gate("in", err.message); }
+  if (err.code === "session") { store.set(null); board = null; version++; if (sheet.open) sheet.close(); history.replaceState(null, "", "#signin"); gate("in", err.message); }
   else toast(err.message || t("Something went wrong. Try again."));
 }
 
@@ -77,35 +77,89 @@ function wireLang(root, redraw) {
   root.querySelectorAll("[data-lang]").forEach(b => b.onclick = () => { setLang(b.dataset.lang); redraw(); });
 }
 
-// ---------- Sign in and join ----------
-function gate(mode, message = "") {
-  const join = mode === "join";
+// ---------- Landing page, sign in, join, start ----------
+let invite = "";      // code from an invite link
+const monthName = (d, zone = "UTC") => { const m = new Date(d + "T00:00Z").toLocaleDateString(lang, { month: "long", timeZone: zone }); return m[0].toUpperCase() + m.slice(1); };
+const brand = '<h1 class="brand"><span>Hundo</span> <span class="slab">Challenge</span></h1>';
+
+function route() {
+  const m = location.hash.match(/^#invite=([a-z0-9]{8})$/i);
+  if (m) { invite = m[1].toUpperCase(); history.replaceState(null, "", location.pathname + location.search); }
+  if (store.get()) {
+    if (invite) { toast(t("You're already in a challenge on this phone. Sign out to join another.")); invite = ""; }
+    return board ? home() : refresh();
+  }
+  const page = { "#join": "join", "#start": "start", "#signin": "in" }[location.hash];
+  page ? gate(page) : landing();
+  scrollTo(0, 0);
+}
+addEventListener("hashchange", route);
+
+function landing() {
+  const rules = [
+    ["100 a day", "Do them in one go or in small sets. Log each set with one tap."],
+    ["Midnight is the deadline", "Your day runs midnight to midnight, in your own time zone."],
+    ["Missed a day? Keep going", "The day shows as missed and your streak restarts, but you stay in."],
+    ["Extras stay private", "100 is all you need. Nobody sees how many more you did. They only break a tie at the end."],
+    ["Most days wins", "Whoever hits 100 on the most days that month wins the challenge."]
+  ];
+  const buttons = `<div class="cta"><a class="solid" href="#join">${t("Join a challenge")}</a><a class="outline" href="#start">${t("Start a new challenge")}</a></div>`;
+  app.innerHTML = `<div class="gate"><div class="scene">${GYM}
+      <div class="top"><a class="link" href="#signin">${t("Sign in")}</a>${langSwitch()}</div>${brand}${Athlete.svg}</div>
+    <p class="pitch"><strong>${t("100 push-ups a day. One full month. You against your friends.")}</strong></p>
+    <p class="lead-in">${t("Build the habit, log every set, and see who shows up every single day.")}</p>
+    ${invite ? `<p class="banner">${t("You've been invited. Your code is filled in, so just tap Join a challenge.")}</p>` : ""}
+    ${buttons}
+    <section class="band white"><h2>${t("How it works")}</h2><dl class="rules">${rules.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl></section>
+    <section class="band lime"><h2>${t("Want to raise the stakes?")}</h2>
+      <p class="pot-pitch">${t("There's an optional money pot: 100 zł each, or the same value in dollars. The best player in the pot takes it all.")}</p>
+      <p class="quiet">${t("The app only keeps track. You pay and settle up between yourselves.")}</p></section>
+    <section><h2>${t("Ready?")}</h2><p class="lead-in">${t("Got a code from a friend? Join them. No code? Start your own and invite your crew.")}</p>${buttons}</section></div>`;
+  Athlete.show(true);
+  wireLang(app, landing);
+}
+
+function gate(mode, message = "", askCode = false) {
+  const join = mode === "join", start = mode === "start", fresh = join || start;
   const ios = /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone;
-  app.innerHTML = `<div class="gate">
-    <div class="scene">${GYM}${langSwitch()}
-    <h1 class="brand"><span>Hundo</span> <span class="slab">Challenge</span></h1>${Athlete.svg}</div>
-    <p class="pitch">${t("100 push-ups a day, all January. Do them in one go or spread them out before midnight.")}</p>
+  const kept = Object.fromEntries(new FormData($("form", app) || undefined));
+  const now = new Date(), months = [];
+  for (let i = now.getDate() === 1 ? 0 : 1; months.length < 12; i++) {
+    const d = new Date(Date.UTC(now.getFullYear(), now.getMonth() + i, 1)), iso = d.toISOString().slice(0, 10);
+    months.push(`<option value="${iso}">${monthName(iso)} ${d.getUTCFullYear()}</option>`);
+  }
+  app.innerHTML = `<div class="gate small"><div class="scene">${GYM}
+      <div class="top"><a class="link" href="#">${t("Back")}</a>${langSwitch()}</div>${brand}</div>
+    <h2>${t(join ? "Join a challenge" : start ? "Start a new challenge" : "Sign in")}</h2>
+    ${start ? `<p class="lead-in">${t("Pick a month. You'll be the organizer and get a code to share with friends.")}</p>` : ""}
     ${ios ? `<p class="banner">${t("On iPhone, tap Share, then Add to Home Screen. Open the app from there before you sign in.")}</p>` : ""}
     <form novalidate>
-      ${join ? `<label>${t("Invite code")}<input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>` : ""}
-      <label>${t("Name")}<input name="name" maxlength="20" autocomplete="username" autocapitalize="words" spellcheck="false" required></label>
-      <label>${t("6-digit PIN")}${join ? `<small>${t("You need this to sign in on another phone. Don't reuse your bank PIN.")}</small>` : ""}
-        <input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="${join ? "new" : "current"}-password" required></label>
-      ${join ? `<label class="pot-choice"><input type="checkbox" name="pot"><span><b>${t("Join the money pot: 100 zł")}</b><small>${t("Optional. 100 zł or the same value in dollars. The best player in the pot takes it all. You can change your mind until the challenge starts.")}</small></span></label>` : ""}
+      ${start ? `<label>${t("Month")}<select name="month">${months.join("")}</select></label>` : ""}
+      ${join || askCode ? `<label>${t("Invite code")}<input name="code" value="${esc(invite)}" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>` : ""}
+      <label>${t("Your name")}<input name="name" maxlength="20" autocomplete="username" autocapitalize="words" spellcheck="false" required></label>
+      <label>${t("6-digit PIN")}${fresh ? `<small>${t("You need this to sign in on another phone. Don't reuse your bank PIN.")}</small>` : ""}
+        <input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="${fresh ? "new" : "current"}-password" required></label>
+      ${fresh ? `<label class="pot-choice"><input type="checkbox" name="pot"><span><b>${t("Join the money pot: 100 zł")}</b><small>${t("Optional. 100 zł or the same value in dollars. The best player in the pot takes it all. You can change your mind until the challenge starts.")}</small></span></label>` : ""}
       <p class="error" role="alert">${esc(message)}</p>
-      <button class="solid">${t(join ? "Join the challenge" : "Sign in")}</button>
+      <button class="solid">${t(join ? "Join the challenge" : start ? "Start the challenge" : "Sign in")}</button>
     </form>
-    <button class="link swap">${t(join ? "I already joined. Sign in" : "New here? Join with an invite code")}</button>
-    ${join ? "" : `<p class="quiet">${t("Forgot your PIN? Your organizer can reset it.")}</p>`}
+    <a class="link swap" href="#${fresh ? "signin" : "join"}">${t(fresh ? "I already joined. Sign in" : "New here? Join with an invite code")}</a>
+    ${fresh ? "" : `<p class="quiet">${t("Forgot your PIN? Your organizer can reset it.")}</p>`}
   </div>`;
-  Athlete.show(true);
-  wireLang(app, () => gate(mode));
-  $(".swap", app).onclick = () => gate(join ? "in" : "join");
-  onSubmit($("form", app), async f => {
+  const form = $("form", app);
+  for (const [k, v] of Object.entries(kept)) if (form.elements[k]) k === "pot" ? form.elements[k].checked = true : form.elements[k].value = v;
+  wireLang(app, () => gate(mode, "", askCode));
+  onSubmit(form, async f => {
     const args = { p_name: f.name, p_pin: f.pin };
-    if (join) Object.assign(args, { p_code: f.code, p_tz: Intl.DateTimeFormat().resolvedOptions().timeZone, p_pot: !!f.pot });
-    const r = await call(join ? "join_challenge" : "sign_in", args);
-    store.set(r.token); shown = 0; accept(r.board); home(); scrollTo(0, 0);
+    if (fresh) Object.assign(args, { p_tz: Intl.DateTimeFormat().resolvedOptions().timeZone, p_pot: !!f.pot });
+    if (start) args.p_month = f.month; else if (f.code) args.p_code = f.code; else if (join) args.p_code = "";
+    let result;
+    try { result = await call(join ? "join_challenge" : start ? "create_challenge" : "sign_in", args); }
+    catch (e) { if (e.code === "which" && !askCode) return gate(mode, e.message, true); throw e; }
+    invite = ""; store.set(result.token); shown = 0; accept(result.board);
+    history.replaceState(null, "", location.pathname + location.search);
+    home(); scrollTo(0, 0);
+    if (start) openMenu();
   });
 }
 
@@ -163,13 +217,13 @@ function home() {
   <section><h2>${t("Today's race")}</h2><ol class="race">${race.map(p => `
     <li class="${p.id === me.id ? "me" : ""}"><div class="top"><span class="name">${esc(p.name)}${p.id === me.id ? " " + t("(you)") : ""}</span><b>${num(p.t)}${p.t >= c.goal ? check() : ""}</b></div>
     <div class="bar" aria-hidden="true">${bar(p.sets, c.goal)}</div></li>`).join("")}</ol></section>`}
-  <section class="band white"><h2>${t("January standings")}</h2>
+  <section class="band white"><h2>${t("{month} standings", { month: monthName(c.start) })}</h2>
     <table><thead><tr><th><span aria-label="${t("Rank")}"></span></th>${["Player", "Days", "Streak", "Missed"].map(h => `<th>${t(h)}</th>`).join("")}</tr></thead><tbody>${order.map(p => {
       return `<tr class="${p.id === me.id ? "me " : ""}${p.rank === 1 && p.done ? "lead" : ""}"><td>${p.rank}</td><th scope="row">${esc(p.name)}</th><td>${p.done}</td><td>${p.streak}</td><td>${p.missed}</td></tr>`; }).join("")}</tbody></table>
     <p class="quiet" style="margin-top:10px">${t("Most days at {goal} wins. If it's a tie at the end, extra push-ups decide.", { goal: c.goal })}</p></section>
   ${potSection(c, me, after)}
   <section><h2>${t("The month")}</h2><div class="months">
-    <div class="scale" aria-hidden="true">${[1, 8, 15, 22, 29].map(d => `<span style="grid-column:${d}/span 3">${d}</span>`).join("")}</div>
+    <div class="scale" style="--n:${length}" aria-hidden="true">${[1, 8, 15, 22, 29].filter(d => d <= length).map(d => `<span style="grid-column:${d}">${d}</span>`).join("")}</div>
     ${order.map(p => month(p, c, length)).join("")}</div>
     <div class="key"><span><span class="squares"><i class="full"></i></span>${t("{goal} done", { goal: c.goal })}</span><span><span class="squares"><i style="--p:50%"></i></span>${t("In progress")}</span><span><span class="squares"><i class="miss" style="--p:40%"></i></span>${lang === "pl" ? t("Missed day") : "Missed"}</span></div></section>`;
 
@@ -205,12 +259,12 @@ function month(p, c, length) {
     const kind = reps >= c.goal ? "full" : d < now ? "miss" : "";
     return `<i class="${kind}${d === now ? " now" : ""}" style="--p:${Math.min(100, reps / c.goal * 100)}%"></i>`;
   }).join("");
-  return `<div class="${p.id === board.me ? "me" : ""}"><span class="name">${esc(p.name)}</span><div class="squares" role="img" aria-label="${t("Days done: {done}, missed: {missed}", p)}">${cells}</div></div>`;
+  return `<div class="${p.id === board.me ? "me" : ""}"><span class="name">${esc(p.name)}</span><div class="squares" style="--n:${length}" role="img" aria-label="${t("Days done: {done}, missed: {missed}", p)}">${cells}</div></div>`;
 }
 
 function finish(order, me) {
   const best = order[0].done, top = order.filter(p => p.rank === 1).map(p => p.name);
-  const title = board.final ? t(top.length > 1 ? "{name} win January" : "{name} wins January", { name: esc(top.join(t(" and "))) }) : t("Final results are close");
+  const title = board.final ? t(top.length > 1 ? "{name} win {month}" : "{name} wins {month}", { month: monthName(board.challenge.start), name: esc(top.join(t(" and "))) }) : t("Final results are close");
   const notes = [];
   if (!board.final) notes.push(t("Someone's last day is still running. Check back after their midnight."));
   else if (top.length === 1 && order.filter(p => p.done === best).length > 1) notes.push(t("It was a tie, so extra push-ups decided it."));
@@ -259,7 +313,7 @@ function openMenu() {
   const me = board.players.find(p => p.id === board.me), c = board.challenge;
   const options = board.players.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
   const others = board.players.filter(p => p.id !== me.id).map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
-  const link = location.origin + location.pathname;
+  const link = location.origin + location.pathname + "#invite=" + c.invite_code;
   const canFix = me.today >= c.start;
   open(me.name, `
     <p class="quiet">${t("Your day ends at midnight, {tz} time.", { tz: esc(me.tz.replace(/_/g, " ")) })}</p>
@@ -281,7 +335,7 @@ function openMenu() {
   const nameOf = id => board.players.find(p => p.id === id).name;
   wireLang(sheet, () => { home(); openMenu(); });
   if ($("#share")) $("#share").onclick = async () => {
-    const text = t("Join the Hundo Challenge, 100 push-ups a day all January: {link}\nInvite code: {code}", { link, code: c.invite_code });
+    const text = t("Join my Hundo Challenge, 100 push-ups a day all {month}: {link}\nInvite code: {code}", { month: monthName(c.start), link, code: c.invite_code });
     try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); toast(t("Invite copied")); } }
     catch (e) { if (e.name !== "AbortError") toast(t("Couldn't share. Copy the code instead.")); }
   };
@@ -295,7 +349,7 @@ function openMenu() {
     if (confirm(t("Remove {name} and all their push-ups? This can't be undone.", { name: nameOf(f.player) }))) await save("organizer_remove_player", { p_player: f.player }, t("Player removed"));
   });
   $("#out").onclick = async () => {
-    const token = store.get(); store.set(null); board = null; version++; shown = 0; sheet.close(); gate("in");
+    const token = store.get(); store.set(null); board = null; version++; shown = 0; sheet.close(); landing(); scrollTo(0, 0);
     try { await call("sign_out", { p_token: token }); } catch {}
   };
 }
@@ -305,7 +359,7 @@ $(".loading").textContent = t("Loading…");
 if (!cfg.supabaseUrl || !cfg.supabaseKey) {
   app.innerHTML = `<div class="gate"><h2>${t("Almost ready")}</h2><p style="margin-top:12px">${t("The organizer still needs to connect the database. The steps are in README.md.")}</p></div>`;
 } else {
-  store.get() ? refresh() : gate("in");
+  route();
   setInterval(() => {
     if (!board || document.hidden) return;
     if ($(".clock")) $(".clock").textContent = timeLeft();

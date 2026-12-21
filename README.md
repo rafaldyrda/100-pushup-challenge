@@ -1,6 +1,6 @@
 # Hundo Challenge
 
-100 push-ups a day, January 1–31, 2027, with friends. It's a web app that installs to the home screen on iPhone and Android.
+100 push-ups a day for a full month, with friends. Anyone can start a challenge for a calendar month and invite others with a code. It's a web app that installs to the home screen on iPhone and Android.
 
 ## Setup (once, by the organizer)
 
@@ -29,21 +29,17 @@ Put those two values in `config.js`. Both are meant to be public. **Never** put 
 - Money pot (optional): 100 zł each, or the same value in dollars. Players opt in at sign-up or on the home screen until the challenge starts. The best-placed player in the pot takes it; a full tie splits it. The app only tracks who is in and never handles money.
 - A missed day shows as missed and restarts the streak. The player keeps going.
 - After midnight a day is locked. Only the organizer can change it.
-- Anything logged before January 1 is practice and doesn't count.
+- Anything logged before the first day is practice and doesn't count.
 - Days before someone joins count as missed, unless the organizer fixes them.
 
 ## Languages
 English and Polish. The app follows the phone's language, and players can switch on the sign-in screen or by tapping their name. To change a translation, edit `lang.js`.
 
+## Challenges
+Each challenge covers one calendar month and has its own invite code, players, standings and pot. Whoever starts it is the organizer. A phone is signed in to one challenge at a time. At most 30 new challenges can be started per day.
+
 ## Organizer tools
 Tap your name: share the invite, fix a day, reset a PIN, remove a player.
-
-## Change the dates or goal
-In the Supabase SQL Editor (changing the goal also means editing the wording in `app.js` and `lang.js`):
-
-    update private.challenge set start_date = '2027-02-01', end_date = '2027-02-28';
-
-The month grid is laid out for up to 31 days.
 
 ## Security notes
 - PINs are stored hashed. Five wrong tries lock that name for 15 minutes.
