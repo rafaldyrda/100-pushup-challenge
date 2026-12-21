@@ -71,8 +71,8 @@ function retry(message) {
 }
 
 // ---------- Language ----------
-const langSwitch = () => `<div class="langs" role="group" aria-label="${t("Language")}">${[["en", "English"], ["pl", "Polski"]].map(([code, name]) =>
-  `<button type="button" lang="${code}" data-lang="${code}" aria-pressed="${lang === code}">${name}</button>`).join("")}</div>`;
+const langSwitch = short => `<div class="langs" role="group" aria-label="${t("Language")}">${[["en", "English"], ["pl", "Polski"]].map(([code, name]) =>
+  `<button type="button" lang="${code}" data-lang="${code}" aria-pressed="${lang === code}"${short ? ` aria-label="${name}"` : ""}>${short ? code.toUpperCase() : name}</button>`).join("")}</div>`;
 function wireLang(root, redraw) {
   root.querySelectorAll("[data-lang]").forEach(b => b.onclick = () => { setLang(b.dataset.lang); redraw(); });
 }
@@ -83,7 +83,7 @@ function gate(mode, message = "") {
   const ios = /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone;
   app.innerHTML = `<div class="gate">
     <div class="scene">${GYM}${langSwitch()}
-    <h1>Hundo<br>Challenge</h1>${Athlete.svg}</div>
+    <h1 class="brand"><span>Hundo</span> <span class="slab">Challenge</span></h1>${Athlete.svg}</div>
     <p class="pitch">${t("100 push-ups a day, all January. Do them in one go or spread them out before midnight.")}</p>
     ${ios ? `<p class="banner">${t("On iPhone, tap Share, then Add to Home Screen. Open the app from there before you sign in.")}</p>` : ""}
     <form novalidate>
@@ -148,7 +148,7 @@ function home() {
   const order = ranked();
 
   app.innerHTML = `
-  <div class="scene">${GYM}<header><p>${before ? t("Starts {day}", { day: niceDay(c.start) }) : after ? t("Challenge finished") : t("Day {n} of {length}", { n, length })}</p><button class="link" id="menu">${esc(me.name)}</button></header>
+  <div class="scene">${GYM}<header><p>${before ? t("Starts {day}", { day: niceDay(c.start) }) : after ? t("Challenge finished") : t("Day {n} of {length}", { n, length })}</p>${langSwitch(true)}<button class="link" id="menu">${esc(me.name)}</button></header>
   ${after ? finish(order, me) : `
     <div class="ring${total >= c.goal ? " complete" : ""}"><svg viewBox="0 0 200 200" aria-hidden="true"><circle class="disc" cx="100" cy="100" r="98"/><circle class="hub" cx="100" cy="100" r="73"/>${ring}</svg>
       <div class="count"><strong class="${total > 999 ? "long" : ""}">${num(total)}</strong><span>${total > c.goal ? t("Done, {n} extra", { n: num(total - c.goal) }) : total === c.goal ? t("Done for today") : t("{n} to go", { n: c.goal - total })}</span></div></div>`}
@@ -163,7 +163,7 @@ function home() {
   <section><h2>${t("Today's race")}</h2><ol class="race">${race.map(p => `
     <li class="${p.id === me.id ? "me" : ""}"><div class="top"><span class="name">${esc(p.name)}${p.id === me.id ? " " + t("(you)") : ""}</span><b>${num(p.t)}${p.t >= c.goal ? check() : ""}</b></div>
     <div class="bar" aria-hidden="true">${bar(p.sets, c.goal)}</div></li>`).join("")}</ol></section>`}
-  <section><h2>${t("January standings")}</h2>
+  <section class="band white"><h2>${t("January standings")}</h2>
     <table><thead><tr><th><span aria-label="${t("Rank")}"></span></th>${["Player", "Days", "Streak", "Missed"].map(h => `<th>${t(h)}</th>`).join("")}</tr></thead><tbody>${order.map(p => {
       return `<tr class="${p.id === me.id ? "me " : ""}${p.rank === 1 && p.done ? "lead" : ""}"><td>${p.rank}</td><th scope="row">${esc(p.name)}</th><td>${p.done}</td><td>${p.streak}</td><td>${p.missed}</td></tr>`; }).join("")}</tbody></table>
     <p class="quiet" style="margin-top:10px">${t("Most days at {goal} wins. If it's a tie at the end, extra push-ups decide.", { goal: c.goal })}</p></section>
@@ -174,6 +174,7 @@ function home() {
     <div class="key"><span><span class="squares"><i class="full"></i></span>${t("{goal} done", { goal: c.goal })}</span><span><span class="squares"><i style="--p:50%"></i></span>${t("In progress")}</span><span><span class="squares"><i class="miss" style="--p:40%"></i></span>${lang === "pl" ? t("Missed day") : "Missed"}</span></div></section>`;
 
   Athlete.show(false);
+  wireLang(app, home);
   $("#menu").onclick = openMenu;
   app.querySelectorAll("[data-reps]").forEach(b => b.onclick = () => log(+b.dataset.reps));
   if ($("#pot")) $("#pot").onclick = () => change("set_pot", { p_in: !me.pot }, t(me.pot ? "You left the pot" : "You're in the pot"));
@@ -184,7 +185,7 @@ function home() {
 function potSection(c, me, after) {
   const inPot = board.players.filter(p => p.pot);
   if (!inPot.length && !c.pot_open) return "";
-  return `<section class="pot"><h2>${t("The money pot")}</h2>
+  return `<section class="band lime pot"><h2>${t("The money pot")}</h2>
     <p class="sum">${num(inPot.length * c.stake)} zł</p>
     <p>${inPot.length ? t("In the pot: {names}", { names: esc(inPot.map(p => p.name).join(", ")) }) : t("Nobody is in yet.")}</p>
     ${after ? "" : `<p class="quiet">${t("Optional: {n} zł each, or the same value in dollars. The best player in the pot takes it all. If they still tie on extras, they split it.", { n: c.stake })}</p>`}
