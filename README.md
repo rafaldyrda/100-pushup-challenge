@@ -23,8 +23,10 @@ Put those two values in `config.js`. Both are meant to be public. **Never** put 
 
 ## Rules the app enforces
 - The day runs midnight to midnight in the time zone each player's phone had when they joined.
-- Most days at 100 wins; total push-ups break ties.
-- Extra push-ups count toward the total but don't carry to the next day.
+- Most days at 100 wins. 100 a day is all anyone needs.
+- Extra push-ups are logged privately: other players, the organizer included, see 100 at most in the app. Extras never carry to the next day.
+- If players are tied on days once everyone's last day is over, the most extra push-ups wins.
+- Money pot (optional): 100 zł each, or the same value in dollars. Players opt in at sign-up or on the home screen until the challenge starts. The best-placed player in the pot takes it; a full tie splits it. The app only tracks who is in and never handles money.
 - A missed day shows as missed and restarts the streak. The player keeps going.
 - After midnight a day is locked. Only the organizer can change it.
 - Anything logged before January 1 is practice and doesn't count.

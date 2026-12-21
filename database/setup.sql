@@ -39,6 +39,9 @@ create table if not exists private.sets (
   reps int not null check (reps > 0),
   created_at timestamptz not null default clock_timestamp()
 );
+-- Optional money pot. The app only tracks who is in; it never handles money.
+alter table private.players add column if not exists in_pot boolean not null default false;
+alter table private.challenge add column if not exists stake int not null default 100;
 create index if not exists sets_player_day on private.sets (player_id, day);
 alter table private.challenge enable row level security;
 alter table private.players   enable row level security;
@@ -79,11 +82,14 @@ begin
   return v_token;
 end $$;
 
--- Everything the home screen shows.
+-- Everything the home screen shows. Push-ups past the daily goal are private:
+-- other players' numbers stop at the goal, and only 'my_extra' counts your own extras.
+-- Extras decide the ranking only once the last player's final day is over.
 create or replace function private.board(p_me private.players) returns json
 language sql stable as $$
-  with c as (select start_date, end_date, goal, invite_code from private.challenge),
+  with c as (select start_date, end_date, goal, invite_code, stake from private.challenge),
   p as (select pl.*, private.today_for(pl.tz) as today from private.players pl),
+  f as (select coalesce(min(p.today) > (select end_date from c), false) as final from p),
   d as (select player_id, day, sum(reps)::int as total from private.sets group by 1, 2),
   -- every challenge day that has begun for each player
   cal as (
@@ -98,30 +104,50 @@ language sql stable as $$
       count(*) filter (where total >= c.goal)::int as done,
       count(*) filter (where closed and total < c.goal)::int as missed,
       count(*) filter (where total >= c.goal and (lost.day is null or cal.day > lost.day))::int as streak,
-      sum(total)::int as total,
-      json_object_agg(cal.day, total) as days
+      sum(least(total, c.goal))::int as total,
+      sum(greatest(total - c.goal, 0))::int as extra,
+      json_object_agg(cal.day, least(total, c.goal)) as days
     from cal cross join c left join lost on lost.id = cal.id group by cal.id
+  ),
+  place as (
+    select p.id, rank() over (order by coalesce(stat.done, 0) desc,
+      case when f.final then coalesce(stat.extra, 0) else 0 end desc)::int as rank,
+      rank() over (partition by p.in_pot order by coalesce(stat.done, 0) desc,
+      case when f.final then coalesce(stat.extra, 0) else 0 end desc)::int as pot_rank
+    from p cross join f left join stat on stat.id = p.id
+  ),
+  today_sets as (
+    select s.id, s.player_id, s.reps, s.created_at,
+      sum(s.reps) over (partition by s.player_id order by s.created_at, s.id) - s.reps as before
+    from private.sets s join p on p.id = s.player_id and s.day = p.today
   )
   select json_build_object(
     'me', p_me.id,
     'today', private.today_for(p_me.tz),
+    'final', (select final from f),
+    'my_extra', coalesce((select extra from stat where id = p_me.id), 0),
     'seconds_left', extract(epoch from
        ((private.today_for(p_me.tz) + 1)::timestamp at time zone p_me.tz) - private.clock())::int,
-    'challenge', (select json_build_object('start', start_date, 'end', end_date, 'goal', goal,
+    'challenge', (select json_build_object('start', start_date, 'end', end_date, 'goal', goal, 'stake', stake,
+       'pot_open', private.today_for(p_me.tz) < start_date,
        'invite_code', case when p_me.is_organizer then invite_code end) from c),
     'players', (select json_agg(json_build_object(
        'id', p.id, 'name', p.name, 'tz', p.tz, 'organizer', p.is_organizer, 'today', p.today,
-       'sets', coalesce((select json_agg(json_build_object('id', s.id, 'reps', s.reps) order by s.created_at)
-                from private.sets s where s.player_id = p.id and s.day = p.today), '[]'::json),
+       'sets', coalesce((select json_agg(json_build_object('id', s.id, 'reps',
+                  case when p.id = p_me.id then s.reps else least(s.reps, c.goal - s.before) end)
+                  order by s.created_at, s.id)
+                from today_sets s where s.player_id = p.id and (p.id = p_me.id or s.before < c.goal)), '[]'::json),
+       'rank', place.rank, 'pot', p.in_pot, 'pot_rank', case when p.in_pot then place.pot_rank end,
        'done', coalesce(stat.done, 0), 'missed', coalesce(stat.missed, 0),
        'streak', coalesce(stat.streak, 0), 'total', coalesce(stat.total, 0),
        'days', coalesce(stat.days, '{}'::json)) order by p.created_at)
-     from p left join stat on stat.id = p.id)
+     from p cross join c join place on place.id = p.id left join stat on stat.id = p.id)
   )
 $$;
 
 -- ---------- Functions the app calls ----------
-create or replace function public.join_challenge(p_code text, p_name text, p_pin text, p_tz text) returns json
+drop function if exists public.join_challenge(text, text, text, text);
+create or replace function public.join_challenge(p_code text, p_name text, p_pin text, p_tz text, p_pot boolean default false) returns json
 language plpgsql security definer set search_path = '' as $$
 declare v_name text := regexp_replace(trim(coalesce(p_name, '')), '\s+', ' ', 'g'); v_me private.players;
 begin
@@ -140,8 +166,10 @@ begin
     return private.err('taken', 'Someone already uses that name. If it''s you, sign in instead.'); end if;
   if (select count(*) from private.players) >= 50 then
     return private.err('full', 'This challenge is full.'); end if;
-  insert into private.players (name, pin_hash, tz, is_organizer)
-  values (v_name, extensions.crypt(p_pin, extensions.gen_salt('bf', 10)), p_tz,
+  if p_pot and private.today_for(p_tz) >= (select start_date from private.challenge) then
+    return private.err('pot', 'The money pot closed when the challenge started. Untick it to join.'); end if;
+  insert into private.players (name, pin_hash, tz, in_pot, is_organizer)
+  values (v_name, extensions.crypt(p_pin, extensions.gen_salt('bf', 10)), p_tz, coalesce(p_pot, false),
           not exists (select 1 from private.players where is_organizer))
   returning * into v_me;
   return json_build_object('token', private.new_session(v_me.id), 'board', private.board(v_me));
@@ -208,6 +236,18 @@ begin
   return private.board(v_me);
 end $$;
 
+-- Join or leave the money pot. Locks at midnight when the challenge starts.
+create or replace function public.set_pot(p_token text, p_in boolean) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token);
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if private.today_for(v_me.tz) >= (select start_date from private.challenge) then
+    return private.err('pot', 'The money pot closed when the challenge started.'); end if;
+  update private.players set in_pot = coalesce(p_in, false) where id = v_me.id;
+  return private.board(v_me);
+end $$;
+
 -- ---------- Organizer only ----------
 create or replace function public.organizer_set_day(p_token text, p_player uuid, p_day date, p_total int) returns json
 language plpgsql security definer set search_path = '' as $$
@@ -261,7 +301,7 @@ declare f regprocedure;
 begin
   for f in select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname in ('join_challenge','sign_in','sign_out','get_board','log_set',
-      'undo_set','organizer_set_day','organizer_reset_pin','organizer_remove_player')
+      'undo_set','set_pot','organizer_set_day','organizer_reset_pin','organizer_remove_player')
   loop
     execute format('revoke all on function %s from public', f);
     execute format('grant execute on function %s to anon', f);

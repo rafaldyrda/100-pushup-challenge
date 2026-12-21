@@ -77,6 +77,8 @@ th:last-child,td:last-child{padding-right:8px}
 th:nth-child(2){text-align:left;padding-left:0}
 tbody th{font-weight:650;overflow-wrap:anywhere}
 tbody tr.me th{font-weight:900}
+.banner b{display:block;margin-top:4px;color:var(--yellow)}
+.winner p+p{margin-top:6px}
 td:nth-child(3){font-weight:900;font-style:italic;font-size:23px;line-height:1}
 .lead{background:var(--yellow);color:#12181d}
 
@@ -112,6 +114,13 @@ input:focus,select:focus{border-color:var(--yellow);outline:0}
 .scene .langs{justify-content:flex-end;margin:0}
 .langs button{background:none;border:0;padding:10px 0;min-height:44px;border-bottom:3px solid transparent;font-weight:600}
 .langs button[aria-pressed=true]{border-color:var(--yellow);font-weight:850}
+
+.pot-choice{display:flex;align-items:flex-start;gap:12px;padding:14px;background:var(--mat);border-left:5px solid var(--yellow)}
+.pot-choice input{flex:none;width:26px;min-height:26px;height:26px;margin:0;accent-color:var(--yellow)}
+.pot-choice small{display:block;margin-top:3px}
+.pot .sum{font-size:62px;line-height:1.05;font-weight:900;font-style:italic;font-stretch:118%;letter-spacing:-.05em;color:var(--yellow);margin-top:6px}
+.pot .quiet{margin-top:8px}
+.pot button{margin-top:14px}
 
 dialog{border:0;border-top:5px solid var(--yellow);padding:20px 20px calc(24px + env(safe-area-inset-bottom));width:100%;max-width:480px;max-height:92dvh;margin:auto auto 0;background:var(--rubber);color:inherit;overflow:auto}
 dialog::backdrop{background:rgb(5 8 10/.75)}

@@ -91,6 +91,7 @@ function gate(mode, message = "") {
       <label>${t("Name")}<input name="name" maxlength="20" autocomplete="username" autocapitalize="words" spellcheck="false" required></label>
       <label>${t("6-digit PIN")}${join ? `<small>${t("You need this to sign in on another phone. Don't reuse your bank PIN.")}</small>` : ""}
         <input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="${join ? "new" : "current"}-password" required></label>
+      ${join ? `<label class="pot-choice"><input type="checkbox" name="pot"><span><b>${t("Join the money pot: 100 zł")}</b><small>${t("Optional. 100 zł or the same value in dollars. The best player in the pot takes it all. You can change your mind until the challenge starts.")}</small></span></label>` : ""}
       <p class="error" role="alert">${esc(message)}</p>
       <button class="solid">${t(join ? "Join the challenge" : "Sign in")}</button>
     </form>
@@ -102,7 +103,7 @@ function gate(mode, message = "") {
   $(".swap", app).onclick = () => gate(join ? "in" : "join");
   onSubmit($("form", app), async f => {
     const args = { p_name: f.name, p_pin: f.pin };
-    if (join) Object.assign(args, { p_code: f.code, p_tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    if (join) Object.assign(args, { p_code: f.code, p_tz: Intl.DateTimeFormat().resolvedOptions().timeZone, p_pot: !!f.pot });
     const r = await call(join ? "join_challenge" : "sign_in", args);
     store.set(r.token); shown = 0; accept(r.board); home(); scrollTo(0, 0);
   });
@@ -122,7 +123,7 @@ function onSubmit(form, work) {
 
 // ---------- Home screen ----------
 const dayNo = d => Math.round(Date.parse(d) / 864e5);
-const ranked = () => [...board.players].sort((a, b) => b.done - a.done || b.total - a.total);
+const ranked = () => [...board.players].sort((a, b) => a.rank - b.rank);
 const niceDay = d => new Date(d + "T00:00Z").toLocaleDateString(lang, { month: "long", day: "numeric", timeZone: "UTC" });
 
 function timeLeft() {
@@ -143,29 +144,30 @@ function home() {
   }).join("");
   shown = marks.length;
 
-  const race = players.map(p => ({ ...p, t: sum(p.sets) })).sort((a, b) => b.t - a.t);
+  const race = players.map(p => ({ ...p, t: Math.min(sum(p.sets), c.goal) })).sort((a, b) => b.t - a.t);
   const order = ranked();
 
   app.innerHTML = `
   <div class="scene">${GYM}<header><p>${before ? t("Starts {day}", { day: niceDay(c.start) }) : after ? t("Challenge finished") : t("Day {n} of {length}", { n, length })}</p><button class="link" id="menu">${esc(me.name)}</button></header>
   ${after ? finish(order, me) : `
     <div class="ring${total >= c.goal ? " complete" : ""}"><svg viewBox="0 0 200 200" aria-hidden="true"><circle class="disc" cx="100" cy="100" r="98"/><circle class="hub" cx="100" cy="100" r="73"/>${ring}</svg>
-      <div class="count"><strong class="${total > 999 ? "long" : ""}">${num(total)}</strong><span>${total >= c.goal ? t("Done for today") : t("{n} to go", { n: c.goal - total })}</span></div></div>`}
+      <div class="count"><strong class="${total > 999 ? "long" : ""}">${num(total)}</strong><span>${total > c.goal ? t("Done, {n} extra", { n: num(total - c.goal) }) : total === c.goal ? t("Done for today") : t("{n} to go", { n: c.goal - total })}</span></div></div>`}
     ${Athlete.svg}</div>
   ${after ? "" : `<div class="day">
     <p class="clock quiet">${timeLeft()}</p>
     <div class="plates">${[10, 20, 25].map(r => `<button class="plate ${cls(r)}" data-reps="${r}" aria-label="${t("Add {n} push-ups", { n: r })}">+${r}</button>`).join("")}<button class="plate sx" id="other">${t("Other")}</button></div>
     <div class="undo quiet">${last ? `<span>${t("Last set: {n}", { n: num(last.reps) })}</span><button class="link" id="undo">${t("Undo")}</button>` : `<span>${t("Tap a plate after each set.")}</span>`}</div>
+    ${total >= c.goal && !before ? `<p class="banner">${t("100 is all you need. Extra push-ups are private and only count if there's a tie at the end.")}${board.my_extra ? ` <b>${t("Your extras this month: {n}", { n: num(board.my_extra) })}</b>` : ""}</p>` : ""}
     ${before ? `<p class="banner">${t("You can practice now. Scoring starts on {day}, when everyone goes back to zero.", { day: niceDay(c.start) })}</p>` : ""}
   </div>
   <section><h2>${t("Today's race")}</h2><ol class="race">${race.map(p => `
     <li class="${p.id === me.id ? "me" : ""}"><div class="top"><span class="name">${esc(p.name)}${p.id === me.id ? " " + t("(you)") : ""}</span><b>${num(p.t)}${p.t >= c.goal ? check() : ""}</b></div>
     <div class="bar" aria-hidden="true">${bar(p.sets, c.goal)}</div></li>`).join("")}</ol></section>`}
   <section><h2>${t("January standings")}</h2>
-    <table><thead><tr><th><span aria-label="${t("Rank")}"></span></th>${["Player", "Days", "Streak", "Missed", "Total"].map(h => `<th>${t(h)}</th>`).join("")}</tr></thead><tbody>${order.map(p => {
-      const rank = order.findIndex(q => q.done === p.done && q.total === p.total) + 1;
-      return `<tr class="${p.id === me.id ? "me " : ""}${rank === 1 && p.done ? "lead" : ""}"><td>${rank}</td><th scope="row">${esc(p.name)}</th><td>${p.done}</td><td>${p.streak}</td><td>${p.missed}</td><td>${num(p.total)}</td></tr>`; }).join("")}</tbody></table>
-    <p class="quiet" style="margin-top:10px">${t("Most days at {goal} wins. Total push-ups break ties.", { goal: c.goal })}</p></section>
+    <table><thead><tr><th><span aria-label="${t("Rank")}"></span></th>${["Player", "Days", "Streak", "Missed"].map(h => `<th>${t(h)}</th>`).join("")}</tr></thead><tbody>${order.map(p => {
+      return `<tr class="${p.id === me.id ? "me " : ""}${p.rank === 1 && p.done ? "lead" : ""}"><td>${p.rank}</td><th scope="row">${esc(p.name)}</th><td>${p.done}</td><td>${p.streak}</td><td>${p.missed}</td></tr>`; }).join("")}</tbody></table>
+    <p class="quiet" style="margin-top:10px">${t("Most days at {goal} wins. If it's a tie at the end, extra push-ups decide.", { goal: c.goal })}</p></section>
+  ${potSection(c, me, after)}
   <section><h2>${t("The month")}</h2><div class="months">
     <div class="scale" aria-hidden="true">${[1, 8, 15, 22, 29].map(d => `<span style="grid-column:${d}/span 3">${d}</span>`).join("")}</div>
     ${order.map(p => month(p, c, length)).join("")}</div>
@@ -174,8 +176,20 @@ function home() {
   Athlete.show(false);
   $("#menu").onclick = openMenu;
   app.querySelectorAll("[data-reps]").forEach(b => b.onclick = () => log(+b.dataset.reps));
+  if ($("#pot")) $("#pot").onclick = () => change("set_pot", { p_in: !me.pot }, t(me.pot ? "You left the pot" : "You're in the pot"));
   if ($("#other")) $("#other").onclick = openOther;
   if ($("#undo")) $("#undo").onclick = () => change("undo_set", { p_id: last.id }, t("Removed {n}", { n: last.reps }));
+}
+
+function potSection(c, me, after) {
+  const inPot = board.players.filter(p => p.pot);
+  if (!inPot.length && !c.pot_open) return "";
+  return `<section class="pot"><h2>${t("The money pot")}</h2>
+    <p class="sum">${num(inPot.length * c.stake)} zł</p>
+    <p>${inPot.length ? t("In the pot: {names}", { names: esc(inPot.map(p => p.name).join(", ")) }) : t("Nobody is in yet.")}</p>
+    ${after ? "" : `<p class="quiet">${t("Optional: {n} zł each, or the same value in dollars. The best player in the pot takes it all. If they still tie on extras, they split it.", { n: c.stake })}</p>`}
+    <p class="quiet">${t("The app only keeps track. You pay and settle up between yourselves.")}</p>
+    ${c.pot_open ? `<button class="${me.pot ? "link" : "solid"}" id="pot">${t(me.pot ? "Leave the pot" : "Join the pot for {n} zł", { n: c.stake })}</button>` : ""}</section>`;
 }
 
 function bar(sets, goal) {
@@ -194,16 +208,22 @@ function month(p, c, length) {
 }
 
 function finish(order, me) {
-  const top = order.filter(p => p.done === order[0].done && p.total === order[0].total).map(p => p.name);
-  return `<div class="winner"><h1>${t(top.length > 1 ? "{name} win January" : "{name} wins January", { name: esc(top.join(t(" and "))) })}</h1>
-    <p>${t("Your days done: {days}. Your push-ups: {total}.", { days: me.done, total: num(me.total) })}</p></div>`;
+  const best = order[0].done, top = order.filter(p => p.rank === 1).map(p => p.name);
+  const title = board.final ? t(top.length > 1 ? "{name} win January" : "{name} wins January", { name: esc(top.join(t(" and "))) }) : t("Final results are close");
+  const notes = [];
+  if (!board.final) notes.push(t("Someone's last day is still running. Check back after their midnight."));
+  else if (top.length === 1 && order.filter(p => p.done === best).length > 1) notes.push(t("It was a tie, so extra push-ups decided it."));
+  const inPot = board.players.filter(p => p.pot), takers = inPot.filter(p => p.pot_rank === 1).map(p => p.name);
+  if (board.final && inPot.length > 1) notes.push(`<b>${t(takers.length > 1 ? "{name} split the {n} zł pot." : "{name} wins the {n} zł pot.", { name: esc(takers.join(t(" and "))), n: num(inPot.length * board.challenge.stake) })}</b>`);
+  notes.push(t("Your days done: {days}. Your extra push-ups: {extra}.", { days: me.done, extra: num(board.my_extra) }));
+  return `<div class="winner"><h1>${title}</h1>${notes.map(n => `<p>${n}</p>`).join("")}</div>`;
 }
 
 // ---------- Logging ----------
 let pending = null;    // kept after a failed send, so trying again can't count twice
 async function change(fn, args, done) {
   if (busy) return false;
-  busy = true; app.querySelectorAll(".plates button, .undo button").forEach(b => b.disabled = true);
+  busy = true; app.querySelectorAll(".plates button, .undo button, #pot").forEach(b => b.disabled = true);
   try { accept(await call(fn, { p_token: store.get(), ...args })); if (done) toast(done); return true; }
   catch (e) { handle(e); return e.code; }
   finally { busy = false; if (board) home(); }
