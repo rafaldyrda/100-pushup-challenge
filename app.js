@@ -5,6 +5,8 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $("#app"), sheet = $("#sheet");
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const num = n => Number(n).toLocaleString(lang);
+const CURRENCIES = ["PLN", "EUR", "USD", "GBP", "CHF", "CZK", "SEK", "NOK", "DKK", "CAD", "AUD"];     // the database has the same list
+const money = (n, currency = board.challenge.currency) => currency === "PLN" ? num(n) + " zł" : Number(n).toLocaleString(lang, { style: "currency", currency, maximumFractionDigits: 0 });
 const sum = sets => sets.reduce((n, s) => n + s.reps, 0);
 const cls = reps => ({ 10: "s10", 20: "s20", 25: "s25" })[reps] || "sx";
 const check = () => `<svg viewBox="0 0 20 20" aria-label="${t("100 done")}" role="img"><path d="M3 11l5 5L17 5" fill="none" stroke="currentColor" stroke-width="3.6"/></svg>`;
@@ -200,8 +202,8 @@ const RULES = [
   ["Extras stay private", "100 is all you need. Nobody sees how many more you did. They only break a tie at the end."],
   ["Most days wins", "Whoever has the most completed days that month wins the challenge. Rest days count."]
 ];
-const POT_RULE = ["The 100 zł pot is a one-time offer", "It's optional, and you're asked once, right after you sign up. Join then or not at all, and joining is final. The best player in the pot takes it all. If it's still a tie after extras, they split it."];
-const rulesList = (rules = RULES) => `<dl class="rules dark">${rules.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>`;
+const POT_RULE = ["The {money} pot is a one-time offer", "It's optional, and you're asked once, right after you sign up. Join then or not at all, and joining is final. The best player in the pot takes it all. If it's still a tie after extras, they split it."];
+const rulesList = (rules = RULES) => `<dl class="rules dark">${rules.map(([a, b]) => `<div><dt>${t(a, a === POT_RULE[0] ? { money: money(board.challenge.stake) } : {})}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>`;
 
 function landing() {
   // The next challenge anyone can still start: the 1st of the coming month.
@@ -303,6 +305,10 @@ function gate(mode, message = "", askCode = false) {
       <label>${t("Name / username")}${fresh ? `<small>${t("Other players see this. Use a nickname if you'd rather stay anonymous.")}</small>` : ""}<input name="name" maxlength="20" autocomplete="username" autocapitalize="words" spellcheck="false" required></label>
       <label>${t("Password")}${fresh ? `<small>${t("At least 6 characters. Don't reuse one from another account.")}</small>` : ""}
         <span class="secret"><input name="pin" type="password" maxlength="72" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="${fresh ? "new" : "current"}-password" required><button type="button" class="link" id="peek" aria-pressed="false">${t("Show")}</button></span></label>
+      ${start ? `<label class="pot-choice"><input type="checkbox" name="pot"><span><b>${t("Add a money pot")}</b><small>${t("Optional. Everyone who joins gets one chance to put in the amount you choose. The best player in the pot takes it all.")}</small></span></label>
+      <div class="stake" hidden><label>${t("Per person")}<input name="stake" type="number" inputmode="numeric" min="1" max="10000" step="1" value="100"></label>
+        <label>${t("Currency")}<select name="currency">${CURRENCIES.map(c => `<option value="${c}" ${c === (lang === "pl" ? "PLN" : "USD") ? "selected" : ""}>${c}, ${esc(new Intl.DisplayNames(lang, { type: "currency" }).of(c))}</option>`).join("")}</select></label>
+        <p class="quiet">${t("You can't change this later. The app only keeps track. You pay and settle up between yourselves.")}</p></div>` : ""}
       <p class="error" role="alert">${esc(message)}</p>
       <button class="solid">${t(join ? "Join the challenge" : start ? "Start the challenge" : "Sign in")}</button>
     </form>
@@ -310,7 +316,8 @@ function gate(mode, message = "", askCode = false) {
     ${fresh ? "" : `<p class="quiet">${t("Forgot your password? Your organizer can reset it.")}</p>`}
   </div>`;
   const form = $("form", app);
-  for (const [k, v] of Object.entries(kept)) if (form.elements[k]) form.elements[k].value = v;
+  for (const [k, v] of Object.entries(kept)) if (form.elements[k]) k === "pot" ? form.elements[k].checked = true : form.elements[k].value = v;
+  if (start) (form.elements.pot.onchange = () => $(".stake", form).hidden = !form.elements.pot.checked)();
   wireLang(app, () => gate(mode, "", askCode));
   if (fresh) $("#facefile").onchange = async e => {
     const file = e.target.files[0];
@@ -333,6 +340,11 @@ function gate(mode, message = "", askCode = false) {
   onSubmit(form, async f => {
     const args = { p_name: f.name, p_pin: f.pin };
     if (fresh) Object.assign(args, { p_tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    if (start && f.pot) {
+      const stake = Number(f.stake);
+      if (!f.stake || !Number.isInteger(stake) || stake < 1 || stake > 10000) throw { code: "stake", message: t("Enter an amount from 1 to 10,000.") };
+      Object.assign(args, { p_stake: stake, p_currency: f.currency });
+    }
     if (start) args.p_month = f.month; else if (f.code) args.p_code = f.code; else if (join) args.p_code = "";
     let result;
     try { result = await call(join ? "join_challenge" : start ? "create_challenge" : "sign_in", args); }
@@ -349,7 +361,7 @@ function gate(mode, message = "", askCode = false) {
 }
 
 // Which field a problem belongs to, so the message can sit right under it.
-const FIELD = { code: "code", name: "name", taken: "name", used: "name", pin: "pin", old: "old", month: "month", reps: "total" };
+const FIELD = { code: "code", name: "name", taken: "name", used: "name", pin: "pin", old: "old", month: "month", stake: "stake", currency: "currency", reps: "total" };
 function showError(form, err) {
   const input = form.elements[FIELD[err.code]], text = err.message || t("Something went wrong. Try again.");
   if (!input) { $(".error", form).textContent = text; return; }
@@ -465,8 +477,9 @@ function home() {
 function potSection(c, after) {
   const inPot = ranked().filter(p => p.pot);
   if (!inPot.length) return "";
+  const sum = money(inPot.length * c.stake);
   return `<section class="band lime pot"><h2>${t("The money pot")}</h2>
-    <p class="sum">${num(inPot.length * c.stake)} zł${after ? "" : ` <small>${t("to win")}</small>`}</p>
+    <p class="sum" style="--len:${sum.length}">${sum}${after ? "" : ` <small>${t("to win")}</small>`}</p>
     <ul>${inPot.map(p => `<li>${who(p, 40)}</li>`).join("")}</ul></section>`;
 }
 
@@ -492,7 +505,7 @@ function finish(order, me) {
   if (!board.final) notes.push(t("Someone's last day is still running. Check back after their midnight."));
   else if (top.length === 1 && order.filter(p => p.done === best).length > 1) notes.push(t("It was a tie, so extra push-ups decided it."));
   const inPot = board.players.filter(p => p.pot), takers = inPot.filter(p => p.pot_rank === 1).map(p => p.name);
-  if (board.final && inPot.length > 1) notes.push(`<b>${t(takers.length > 1 ? "{name} split the {n} zł pot." : "{name} wins the {n} zł pot.", { name: esc(takers.join(t(" and "))), n: num(inPot.length * board.challenge.stake) })}</b>`);
+  if (board.final && inPot.length > 1) notes.push(`<b>${t(takers.length > 1 ? "{name} split the {money} pot." : "{name} wins the {money} pot.", { name: esc(takers.join(t(" and "))), money: money(inPot.length * board.challenge.stake) })}</b>`);
   notes.push(t("Your days done: {days}. Your extra push-ups: {extra}.", { days: me.done, extra: num(board.my_extra) }));
   return `<div class="winner">${board.final ? `<div class="faces">${order.filter(p => p.rank === 1).slice(0, 4).map(p => face(p, 110)).join("")}</div>` : ""}<h1>${title}</h1>${notes.map(n => `<p>${n}</p>`).join("")}</div>`;
 }
@@ -594,19 +607,19 @@ let locked = false;
 function askPot() {
   return new Promise(done => {
     if (!board?.pot_offer) return done();
-    const n = board.challenge.stake;
-    open(t("One offer. Right now."), `<p class="pot-pitch">${t("Put {n} zł on yourself, or the same value in dollars. The best player in the pot takes it all.", { n })}</p>
+    const n = { money: money(board.challenge.stake) };
+    open(t("One offer. Right now."), `<p class="pot-pitch">${t("Put {money} on yourself, or the same value in your own currency. The best player in the pot takes it all.", n)}</p>
       <p class="banner"><b>${t("This is your only chance to join.")}</b>${t("Say no and you won't get another one. Say yes and there's no backing out.")}</p>
       <p style="margin-top:14px">${t("Why now? Because sometimes you have to make quick decisions for the best gains and results.")} <b>${t("Have balls of steel? Prove it!")}</b></p>
       <p class="error" role="alert"></p>
-      <div class="ask"><button class="solid" id="potyes">${t("I'm in for {n} zł", { n })}</button><button class="outline" id="potno">${t("No, I'll pass")}</button></div>
+      <div class="ask"><button class="solid" id="potyes">${t("I'm in for {money}", n)}</button><button class="outline" id="potno">${t("No, I'll pass")}</button></div>
       <p class="quiet">${t("It's optional, and you can play without it. The app only keeps track. You pay and settle up between yourselves.")}</p>`);
     $("#close").remove(); sheet.scrollTop = 0; locked = true;
     const finish = () => { locked = false; sheet.removeEventListener("close", again); if (sheet.open) sheet.close(); done(); };
     const again = () => locked && board ? sheet.showModal() : finish();
     sheet.addEventListener("close", again);
     const answer = async p_in => {
-      if (!confirm(t(p_in ? "Join the pot for {n} zł? You can't leave it later." : "Pass on the pot? You won't be asked again.", { n }))) return;
+      if (!confirm(t(p_in ? "Join the pot for {money}? You can't leave it later." : "Pass on the pot? You won't be asked again.", n))) return;
       const buttons = sheet.querySelectorAll(".ask button"); buttons.forEach(b => b.disabled = true);
       try { accept(await call("set_pot", { p_token: store.get(), p_in })); home(); finish(); toast(t(p_in ? "You're in the pot" : "No pot for you. Now do your 100.")); }
       catch (e) {
@@ -844,7 +857,7 @@ async function shareInvite() {
 }
 
 function openRules() {
-  open(t("The rules"), rulesList([...RULES, POT_RULE]));
+  open(t("The rules"), rulesList(board.challenge.pot_on ? [...RULES, POT_RULE] : RULES));
   sheet.scrollTop = 0;
 }
 
@@ -942,7 +955,7 @@ function openPlayer(id) {
   const lastDay = p.today < c.end ? p.today : c.end;
   open(p.name, `
     <button class="link" id="back">${t("Back to all players")}</button>
-    ${p.pot ? `<h3>${t("Money pot")}</h3><p>${t(p.paid ? "{name} has paid {n} zł." : "{name} hasn't paid the {n} zł yet.", { name: esc(p.name), n: c.stake })}</p>
+    ${p.pot ? `<h3>${t("Money pot")}</h3><p>${t(p.paid ? "{name} has paid {money}." : "{name} hasn't paid the {money} yet.", { name: esc(p.name), money: money(c.stake) })}</p>
       <button class="${p.paid ? "link" : "solid"}" id="paid">${t(p.paid ? "Mark as not paid" : "Mark as paid")}</button>${self ? "" : `<br><button class="link danger" id="potout">${t("Take {name} out of the pot", { name: esc(p.name) })}</button>`}` : ""}
     <h3>${t("Fix a day")}</h3>
     ${p.today >= c.start ? `<form id="fix" novalidate>

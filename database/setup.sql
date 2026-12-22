@@ -43,6 +43,10 @@ alter table private.players add column if not exists paid boolean not null defau
 alter table private.players add column if not exists pot_decided boolean not null default false;  -- has answered the one-time offer
 update private.players set pot_decided = true where in_pot and not pot_decided;
 alter table private.challenge add column if not exists stake int not null default 100;
+-- The organizer decides whether there's a pot, how much and in which currency. Challenges from before that have one.
+alter table private.challenge add column if not exists pot_on boolean not null default true;
+alter table private.challenge alter column pot_on set default false;
+alter table private.challenge add column if not exists currency text not null default 'PLN';
 -- Many challenges can run side by side. Each player belongs to one.
 alter table private.challenge drop constraint if exists challenge_id_check;
 create sequence if not exists private.challenge_ids start 2 owned by private.challenge.id;
@@ -85,8 +89,8 @@ language sql volatile as $$
   from (select extensions.gen_random_bytes(8) as b) r, generate_series(0, 7) i
 $$;
 
-insert into private.challenge (id, start_date, end_date, goal, invite_code)
-values (1, '2027-01-01', '2027-01-31', 100, private.new_code())
+insert into private.challenge (id, start_date, end_date, goal, invite_code, pot_on)
+values (1, '2027-01-01', '2027-01-31', 100, private.new_code(), true)
 on conflict (id) do nothing;
 
 -- ---------- Internal helpers ----------
@@ -121,7 +125,7 @@ end $$;
 -- Extras decide the ranking only once the last player's final day is over.
 create or replace function private.board(p_me private.players) returns json
 language sql stable as $$
-  with c as (select start_date, end_date, goal, invite_code, stake, rest_days from private.challenge where id = p_me.challenge_id),
+  with c as (select start_date, end_date, goal, invite_code, stake, rest_days, pot_on, currency from private.challenge where id = p_me.challenge_id),
   p as (select pl.*, private.today_for(pl.tz) as today from private.players pl where pl.challenge_id = p_me.challenge_id),
   f as (select coalesce(min(p.today) > (select end_date from c), false) as final from p),
   d as (select s.player_id, s.day, sum(s.reps)::int as total from private.sets s join p on p.id = s.player_id group by 1, 2),
@@ -162,11 +166,11 @@ language sql stable as $$
     'me', p_me.id,
     'today', private.today_for(p_me.tz),
     'final', (select final from f),
-    'pot_offer', (select not p.in_pot and not p.pot_decided and p.today < c.start_date from p cross join c where p.id = p_me.id),
+    'pot_offer', (select c.pot_on and not p.in_pot and not p.pot_decided and p.today < c.start_date from p cross join c where p.id = p_me.id),
     'my_extra', coalesce((select extra from stat where id = p_me.id), 0),
     'seconds_left', extract(epoch from
        ((private.today_for(p_me.tz) + 1)::timestamp at time zone p_me.tz) - private.clock())::int,
-    'challenge', (select json_build_object('start', start_date, 'end', end_date, 'goal', goal, 'stake', stake, 'rest_days', rest_days,
+    'challenge', (select json_build_object('start', start_date, 'end', end_date, 'goal', goal, 'stake', stake, 'currency', currency, 'pot_on', pot_on, 'rest_days', rest_days,
        'pot_open', private.today_for(p_me.tz) < start_date,
        'invite_code', invite_code) from c),
     'players', (select json_agg(json_build_object(
@@ -202,6 +206,7 @@ begin
           where challenge_id = p_challenge.id and lower(name) = lower(x.name)) order by x.n limit 3) s)); end if;
   if (select count(*) from private.players where challenge_id = p_challenge.id) >= 50 then
     return private.err('full', 'This challenge is full.'); end if;
+  p_pot := p_pot and p_challenge.pot_on;
   if p_pot and private.today_for(p_tz) >= p_challenge.start_date then
     return private.err('pot', 'The money pot closed when the challenge started. Untick it to join.'); end if;
   insert into private.players (challenge_id, name, pin_hash, tz, in_pot, pot_decided, is_organizer)
@@ -224,7 +229,9 @@ begin
 end $$;
 
 -- Start a new challenge for a whole calendar month. Whoever starts it is its organizer.
-create or replace function public.create_challenge(p_month date, p_name text, p_pin text, p_tz text, p_pot boolean default false) returns json
+drop function if exists public.create_challenge(date, text, text, text, boolean);
+create or replace function public.create_challenge(p_month date, p_name text, p_pin text, p_tz text, p_pot boolean default false,
+  p_stake int default null, p_currency text default null) returns json
 language plpgsql security definer set search_path = '' as $$
 declare v_challenge private.challenge; v_start date := date_trunc('month', p_month)::date; v_today date; v_result json;
 begin
@@ -233,12 +240,17 @@ begin
   v_today := private.today_for(p_tz);
   if v_start is null or v_start < v_today or v_start > v_today + 370 then
     return private.err('month', 'Pick a month that hasn''t started yet.'); end if;
+  if p_stake not between 1 and 10000 then
+    return private.err('stake', 'Enter an amount from 1 to 10,000.'); end if;
+  if p_stake is not null and coalesce(p_currency, '') not in ('PLN','EUR','USD','GBP','CHF','CZK','SEK','NOK','DKK','CAD','AUD') then
+    return private.err('currency', 'Pick a currency from the list.'); end if;
   -- Anyone can start a challenge, so keep a lid on floods of fake ones.
   if (select count(*) from private.challenge where created_at > now() - interval '1 day') >= 30
      or (select count(*) from private.challenge) >= 1000 then
     return private.err('busy', 'Too many new challenges right now. Try again tomorrow.'); end if;
-  insert into private.challenge (start_date, end_date, goal, invite_code)
-  values (v_start, (v_start + interval '1 month - 1 day')::date, 100, private.new_code())
+  insert into private.challenge (start_date, end_date, goal, invite_code, pot_on, stake, currency)
+  values (v_start, (v_start + interval '1 month - 1 day')::date, 100, private.new_code(),
+    p_stake is not null, coalesce(p_stake, 100), case when p_stake is null then 'PLN' else p_currency end)
   returning * into v_challenge;
   v_result := private.add_player(v_challenge, p_name, p_pin, p_tz, p_pot);
   if v_result->>'error' is not null then delete from private.challenge where id = v_challenge.id; end if;
@@ -328,6 +340,8 @@ begin
   if v_me.pot_decided and coalesce(p_in, false) and not v_me.in_pot then
     return private.err('pot', 'The pot was a one-time offer, and you passed on it.'); end if;
   if v_me.pot_decided then return private.board(v_me); end if;  -- the same answer again, after a dropped connection
+  if not (select pot_on from private.challenge where id = v_me.challenge_id) then
+    return private.err('pot', 'This challenge has no money pot.'); end if;
   if private.today_for(v_me.tz) >= (select start_date from private.challenge where id = v_me.challenge_id) then
     return private.err('pot', 'The money pot closed when the challenge started.'); end if;
   update private.players set in_pot = coalesce(p_in, false), pot_decided = true where id = v_me.id;
