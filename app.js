@@ -57,7 +57,7 @@ async function refresh(quiet) {
     const b = await call("get_board", { p_token: store.get() });
     if (v !== version) return;               // something newer arrived meanwhile
     accept(b); home();
-    if (!reminders) loadReminders().then(() => askReminders());
+    if (!reminders || photosFor !== b.me) welcome();
   } catch (e) {
     if (v !== version) return;
     if (e.code === "session") handle(e);
@@ -125,7 +125,7 @@ function landing() {
   const start = new Date(now.getFullYear(), now.getMonth() + first, 1);
   const length = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate();
   const days = Math.round((Date.UTC(start.getFullYear(), start.getMonth(), 1) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
-  const total = num(length * 100);
+  const total = num(Math.min(3000, length * 100));   // a round number; February has fewer
   const link = (url, name) => `<a href="${url}" target="_blank" rel="noopener">${name}</a>`;
 
   const day = [
@@ -248,7 +248,7 @@ function gate(mode, message = "", askCode = false) {
     history.replaceState(null, "", location.pathname + location.search);
     home(); scrollTo(0, 0);
     if (start) openAdmin();
-    loadReminders().then(() => askReminders(true));
+    welcome(true);
   });
 }
 
@@ -339,6 +339,7 @@ function home() {
       return `<tr class="${p.id === me.id ? "me " : ""}${p.rank === 1 && p.done ? "lead" : ""}"><td>${p.rank}</td><th scope="row">${esc(p.name)}</th><td>${p.done}</td><td>${p.streak}</td><td>${p.missed}</td></tr>`; }).join("")}</tbody></table>
     <p class="quiet" style="margin-top:10px">${t("Most completed days wins, and rest days count. If it's a tie at the end, extra push-ups decide.")}</p></section>
   ${potSection(c, me, after)}
+  ${photoSection(c)}
   <section><h2>${t("The month")}</h2><div class="months">
     <div class="scale" style="--n:${length}" aria-hidden="true">${[1, 8, 15, 22, 29].filter(d => d <= length).map(d => `<span style="grid-column:${d}">${d}</span>`).join("")}</div>
     ${order.map(p => month(p, c, length)).join("")}</div>
@@ -350,6 +351,7 @@ function home() {
   $("#rules").onclick = openRules;
   if ($("#invite")) $("#invite").onclick = shareInvite;
   if ($("#howto")) $("#howto").onclick = openVideo;
+  if ($("#photos")) $("#photos").onclick = openPhotos;
   if ($("#remind")) $("#remind").onclick = () => setReminders(true, true);
   app.querySelectorAll("[data-remind]").forEach(b => b.onchange = () => setReminders($("[data-remind=morning]").checked, $("[data-remind=evening]").checked));
   if ($("#rest")) $("#rest").onclick = () => {
@@ -428,7 +430,7 @@ async function log(reps) {
 // Phone notifications at 6 a.m. and 8 p.m. Each phone has to turn them on itself.
 const ios = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1);
 const canPush = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-let reminders = null, reminding = false;    // { key, morning, evening } for this phone
+let reminders = null, reminding = false, asking = false;    // { key, morning, evening } for this phone
 const phonePush = async () => canPush ? (await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription()) || null : null;
 
 async function loadReminders() {
@@ -456,7 +458,9 @@ async function setReminders(morning, evening) {
   if (reminding) return;
   if (!canPush) return remindersHelp();
   // Phones only allow this question straight after a tap, so it comes first.
-  const allowed = morning || evening ? await Notification.requestPermission() : "granted";
+  asking = true;
+  const allowed = morning || evening ? await Notification.requestPermission().finally(() => asking = false) : "granted";
+  asking = false;
   if (allowed !== "granted") { if (allowed === "denied") remindersHelp(true); return; }
   reminding = true; home();
   let made = null;
@@ -483,12 +487,18 @@ async function setReminders(morning, evening) {
   } finally { reminding = false; if (board) home(); }
 }
 
+// The questions a player gets after signing in, one at a time.
+async function welcome(signedIn) {
+  await loadReminders(); askReminders(signedIn);
+  await loadPhotos(); askPhotos();
+}
+
 // Asks after every sign-in, and once on phones that were already signed in.
 const ASKED = "pushups.asked";
 function askReminders(signedIn) {
   if (!board || board.today > board.challenge.end) return;
   if (canPush ? !reminders?.key || reminders.morning || reminders.evening || Notification.permission === "denied" : !ios || navigator.standalone) return;
-  if (sheet.open) return sheet.addEventListener("close", () => setTimeout(askReminders, 300, signedIn), { once: true });
+  if (sheet.open) { asking = true; return sheet.addEventListener("close", () => setTimeout(() => { asking = false; askReminders(signedIn); }, 300), { once: true }); }
   try { if (!signedIn && localStorage.getItem(ASKED)) return; localStorage.setItem(ASKED, "1"); } catch { if (!signedIn) return; }
   open(t("Want a daily reminder?"), `<p>${t("We can send a notification to this phone at 6 a.m., and another at 8 p.m. if you haven't finished your 100.")}</p>
     <div class="ask"><button class="solid" id="yes">${t("Yes, remind me")}</button><button class="outline" id="later">${t("Not now")}</button></div>
@@ -505,6 +515,166 @@ function remindersHelp(blocked) {
       ? `<p>${t("On iPhone, reminders only work when the app is on your Home Screen.")}</p>${steps(["In Safari, tap Share, then Add to Home Screen.", "Open the app from its new icon and sign in.", "Tap Turn on reminders, then Allow."])}<p class="quiet">${t("You need iOS 16.4 or later.")}</p>`
       : ios ? `<p>${t("You need iOS 16.4 or later.")}</p>`
         : `<p>${t("This browser can't show reminders. Open the app in Chrome and turn them on there.")}</p>`);
+}
+
+// ---------- Before and after photos ----------
+// Photos are kept in this phone's own storage and are never sent anywhere.
+// The home screen only shows a button, so nobody sees them over a player's shoulder.
+const POSES = [["front", "Front"], ["side", "Side"]];
+let photos = null, photosFor = null, photoWait;    // { "before-front": { data, day }, ... } for this player
+const has = when => POSES.some(([p]) => photos?.[when + "-" + p]), hasAll = when => POSES.every(([p]) => photos?.[when + "-" + p]);
+const photoBlob = p => new Blob([p.data], { type: "image/jpeg" });
+
+function photoStore(mode, work) {
+  return new Promise((ok, no) => {
+    const req = indexedDB.open("pushups-photos", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("photos");
+    req.onerror = () => no(req.error);
+    req.onsuccess = () => {
+      const db = req.result, tx = db.transaction("photos", mode), result = work(tx.objectStore("photos"));
+      tx.oncomplete = () => { db.close(); ok(result); };
+      tx.onerror = tx.onabort = () => { db.close(); no(tx.error); };
+    };
+  });
+}
+
+async function loadPhotos() {
+  const id = board?.me;
+  if (!id || photosFor === id) return;
+  let found = null;
+  try {
+    const keys = ["before", "after"].flatMap(w => POSES.map(([p]) => w + "-" + p));
+    const reqs = await photoStore("readonly", s => keys.map(k => s.get(id + "/" + k)));
+    found = {}; keys.forEach((k, i) => { if (reqs[i].result) found[k] = reqs[i].result; });
+  } catch {}                                       // no storage, for example in a private tab
+  if (board?.me !== id) return;
+  photos = found; photosFor = id;
+  if (!busy) home();
+}
+
+const photosOpen = () => board.today >= board.challenge.end;      // after photos: from the last day on
+
+function photoSection(c) {
+  if (!photos || photosFor !== board.me) return "";
+  const end = photosOpen();
+  if (end && !has("before")) return "";
+  const [text, button] = !hasAll("before") && !end ? ["Take a front and a side photo now, and again at the end. See what a month of push-ups did.", "Add my before photos"]
+    : !end ? ["Your before photos are saved. Come back on {day} for the after photos.", "See my photos"]
+      : !hasAll("after") ? ["You made it to the end. Time to see the difference.", "Add my after photos"]
+        : ["Your before and after photos are ready.", "See the difference"];
+  return `<section class="photo-box"><h2>${t("Before and after")}</h2><p>${t(text, { day: niceDay(c.end) })}</p>
+    <button class="outline" id="photos">${t(button)}</button><p class="quiet">${t("Only you can see your photos.")}</p></section>`;
+}
+
+const privacy = () => `<p class="banner"><b>${t("Only you can see these photos.")}</b>${t("They stay on this phone and are never uploaded. Nobody else can see them, not even the organizer, unless you decide to share them at the end.")}</p>`;
+
+// Asked once at the start, and once more when it's time for the after photos.
+function askPhotos() {
+  clearTimeout(photoWait);
+  if (!board || !photos || photosFor !== board.me || (ios && !navigator.standalone)) return;
+  const end = photosOpen();
+  if (end ? !has("before") || hasAll("after") : has("before")) return;
+  if (sheet.open || asking || reminding) { photoWait = setTimeout(askPhotos, 700); return; }
+  const key = `pushups.asked.photos.${end ? "end" : "start"}.${board.me}`;
+  try { if (localStorage.getItem(key)) return; localStorage.setItem(key, "1"); } catch { return; }
+  open(t(end ? "Time for your after photos" : "Want to see the difference yourself?"), `<p>${t(end ? "Take the same two photos again, front and side, and put them next to your first ones." : "Take two photos now, front and side, and two more at the end of the challenge. Then see what a month of push-ups did.")}</p>
+    ${privacy()}<div class="ask"><button class="solid" id="yes">${t("Yes, add my photos")}</button><button class="outline" id="later">${t("Not now")}</button></div>
+    <p class="quiet">${t("You can also do this later on the tracking page.")}</p>`);
+  $("#yes").onclick = openPhotos;
+  $("#later").onclick = () => sheet.close();
+}
+
+let photoUrls = [];
+const photoUrl = blob => { const u = URL.createObjectURL(blob); photoUrls.push(u); return u; };
+const dropUrls = () => { photoUrls.forEach(u => URL.revokeObjectURL(u)); photoUrls = []; };
+sheet.addEventListener("close", dropUrls);
+
+function openPhotos() {
+  if (ios && !navigator.standalone) return open(t("Before and after"), `<p>${t("On iPhone, add the app to your Home Screen first. Photos you add in the browser won't show up there.")}</p>
+    <ol class="steps">${["In Safari, tap Share, then Add to Home Screen.", "Open the app from its new icon and sign in."].map(x => `<li>${t(x)}</li>`).join("")}</ol>`);
+  dropUrls();
+  const end = photosOpen(), c = board.challenge;
+  const tile = (when, pose) => {
+    const k = when + "-" + pose, p = photos[k], name = `${t(when === "before" ? "Before" : "After")}, ${t(pose === "front" ? "Front" : "Side")}`;
+    if (!p && when === "after" && !end) return `<div class="shot locked"><span>${t("From {day}", { day: niceDay(c.end) })}</span></div>`;
+    return `<div><label class="shot">${p ? `<img src="${photoUrl(photoBlob(p))}" alt="${name}">` : `<span>${t("Add photo")}</span>`}<input type="file" accept="image/*" data-shot="${k}" aria-label="${name}"></label>
+      ${p ? `<small>${niceDay(p.day)}</small><button class="link danger" data-drop="${k}" aria-label="${t("Delete")}: ${name}">${t("Delete")}</button>` : ""}</div>`;
+  };
+  const any = has("before") || has("after"), pair = POSES.some(([p]) => photos["before-" + p] && photos["after-" + p]);
+  open(t("Before and after"), `${privacy()}
+    <div class="shots"><b></b><b>${t("Before")}</b><b>${t("After")}</b>${POSES.map(([p, name]) => `<b>${t(name)}</b>${tile("before", p)}${tile("after", p)}`).join("")}</div>
+    <p class="quiet">${t("Use the same spot, light and pose both times. Tap a photo to replace it.")}</p>
+    <p class="error" role="alert"></p>
+    ${pair ? `<button class="solid" id="compare">${t("Put them side by side")}</button>` : ""}
+    ${any ? `<button class="outline" id="copy">${t("Save a copy")}</button><p class="quiet">${t("If you delete the app, clear its data or change phones, these photos are gone. Save a copy to be safe.")}</p>
+    <button class="link danger" id="dropall">${t("Delete all my photos")}</button>` : ""}`);
+  sheet.querySelectorAll("[data-shot]").forEach(i => i.onchange = () => i.files[0] && savePhoto(i.dataset.shot, i.files[0]));
+  sheet.querySelectorAll("[data-drop]").forEach(b => b.onclick = () => confirm(t("Delete this photo? This can't be undone.")) && dropPhotos([b.dataset.drop]));
+  if ($("#dropall")) $("#dropall").onclick = () => confirm(t("Delete all your photos? This can't be undone.")) && dropPhotos(Object.keys(photos));
+  if ($("#copy")) $("#copy").onclick = () => sendFiles(Object.entries(photos).map(([k, p]) => new File([p.data], `${k}-${p.day}.jpg`, { type: "image/jpeg" })));
+  if ($("#compare")) $("#compare").onclick = openCompare;
+}
+
+async function readImage(blob) {
+  const img = new Image(), url = URL.createObjectURL(blob);
+  try { img.src = url; await img.decode(); return img; } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+}
+const toJpeg = canvas => new Promise((ok, no) => canvas.toBlob(b => b ? ok(b) : no(), "image/jpeg", .86));
+
+async function savePhoto(key, file) {
+  const id = board.me, note = $(".error", sheet);
+  if (note) note.textContent = "";
+  try {
+    // Redrawing makes it smaller and drops hidden details such as the location.
+    const img = await readImage(file), k = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight)), cv = document.createElement("canvas");
+    cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+    cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+    const entry = { data: await (await toJpeg(cv)).arrayBuffer(), day: board.today };
+    await photoStore("readwrite", s => { s.put(entry, id + "/" + key); });
+    navigator.storage?.persist?.().catch(() => {});     // ask the phone not to tidy them away
+    if (board?.me !== id) return;
+    photos[key] = entry; home(); openPhotos(); toast(t("Photo saved on this phone"));
+  } catch { if (note?.isConnected) note.textContent = t("That photo couldn't be saved. Try another one."); }
+}
+
+async function dropPhotos(keys) {
+  const id = board.me;
+  try { await photoStore("readwrite", s => { keys.forEach(k => s.delete(id + "/" + k)); }); }
+  catch { return toast(t("Something went wrong. Try again.")); }
+  if (board?.me !== id) return;
+  keys.forEach(k => delete photos[k]); home(); openPhotos(); toast(t("Deleted"));
+}
+
+// Opens the phone's share menu, which also has Save Image. Computers download the files.
+async function sendFiles(files) {
+  try {
+    if (navigator.canShare?.({ files })) return await navigator.share({ files });
+    files.forEach(f => { const a = document.createElement("a"); a.href = photoUrl(f); a.download = f.name; a.click(); });
+  } catch (e) { if (e.name !== "AbortError") toast(t("Something went wrong. Try again.")); }
+}
+
+async function openCompare() {
+  const poses = POSES.filter(([p]) => photos["before-" + p] && photos["after-" + p]), W = 1080, top = 210, H = 700, gap = 12;
+  const cv = document.createElement("canvas"), g = cv.getContext("2d"), w = (W - gap) / 2;
+  cv.width = W; cv.height = top + poses.length * (H + gap) - gap;
+  g.fillStyle = "#191919"; g.fillRect(0, 0, W, cv.height);
+  g.textAlign = "center"; g.fillStyle = "#d7ff00"; g.font = "italic 800 64px Kanit, sans-serif"; g.fillText(t("100 push-ups a day"), W / 2, 88);
+  g.fillStyle = "#fff"; g.font = "700 44px Kanit, sans-serif"; g.fillText(t("Before"), w / 2, 176); g.fillText(t("After"), W - w / 2, 176);
+  let file;
+  try {
+    for (const [row, [pose]] of poses.entries()) for (const [col, when] of ["before", "after"].entries()) {
+      const img = await readImage(photoBlob(photos[when + "-" + pose])), k = Math.max(w / img.naturalWidth, H / img.naturalHeight), sw = w / k, sh = H / k;
+      g.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, col * (w + gap), top + row * (H + gap), w, H);
+    }
+    file = new File([await toJpeg(cv)], "before-after.jpg", { type: "image/jpeg" });
+  } catch { return toast(t("Something went wrong. Try again.")); }
+  dropUrls();
+  open(t("The difference"), `<img class="compare" src="${photoUrl(file)}" alt="${t("Before and after")}">
+    <p class="quiet">${t("This picture is still only on your phone. If you share it, you choose who gets it.")}</p>
+    <button class="solid" id="send">${t("Share this picture")}</button><button class="link" id="back">${t("Back to my photos")}</button>`);
+  sheet.scrollTop = 0;
+  $("#send").onclick = () => sendFiles([file]);
+  $("#back").onclick = openPhotos;
 }
 
 // ---------- Pop-up panels ----------
@@ -560,7 +730,7 @@ function openMenu() {
   wireLang(sheet, () => { home(); openMenu(); });
   if ($("#manage", sheet)) $("#manage", sheet).onclick = openAdmin;
   $("#out").onclick = async () => {
-    const token = store.get(); store.set(null); board = null; reminders = null; version++; shown = 0; sheet.close(); landing(); scrollTo(0, 0);
+    const token = store.get(); store.set(null); board = null; reminders = null; photos = photosFor = null; version++; shown = 0; sheet.close(); landing(); scrollTo(0, 0);
     try {   // this phone shouldn't be reminded any more
       const sub = await phonePush();
       if (sub) { await sub.unsubscribe(); await call("set_reminders", { p_token: token, p_endpoint: sub.endpoint, p_p256dh: "", p_auth: "", p_morning: false, p_evening: false }); }
