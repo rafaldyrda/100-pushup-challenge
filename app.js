@@ -648,13 +648,14 @@ function askPot() {
   return new Promise(done => {
     if (!board?.pot_offer) return done();
     const n = { money: money(board.challenge.stake) };
-    open(t("One offer. Right now."), `<p class="pot-pitch">${t("Put {money} on yourself, or the same value in your own currency. The best player in the pot takes it all.", n)}</p>
+    open(t("Do you have balls of steel? Prove it!"), `<p class="pot-pitch">${t("Put {money} on yourself. At the end of the challenge, the best player in the pot takes it all.", n)}</p>
       <p class="banner"><b>${t("This is your only chance to join.")}</b>${t("Say no and you won't get another one. Say yes and there's no backing out.")}</p>
-      <p style="margin-top:14px">${t("Why now? Because sometimes you have to make quick decisions for the best gains and results.")} <b>${t("Have balls of steel? Prove it!")}</b></p>
+      <p style="margin-top:14px">${t("Why now? Because sometimes you have to make quick decisions for the best gains and results.")}</p>
       <p class="error" role="alert"></p>
       <div class="ask"><button class="solid" id="potyes">${t("I'm in for {money}", n)}</button><button class="outline" id="potno">${t("No, I'll pass")}</button></div>
       <p class="quiet">${t("It's optional, and you can play without it. The app only keeps track. You pay and settle up between yourselves.")}</p>`);
     $("#close").remove(); sheet.scrollTop = 0; locked = true;
+    $(".head h2", sheet).insertAdjacentHTML("afterbegin", `<small>${t("One Time Offer")}</small>`);
     const finish = () => { locked = false; sheet.removeEventListener("close", again); if (sheet.open) sheet.close(); done(); };
     const again = () => locked && board ? sheet.showModal() : finish();
     sheet.addEventListener("close", again);

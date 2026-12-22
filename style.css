@@ -299,6 +299,7 @@ dialog{border:0;border-top:6px solid var(--lime);padding:20px 20px calc(24px + e
 dialog::backdrop{background:rgb(0 0 0/.75)}
 dialog .head{display:flex;justify-content:space-between;align-items:center;gap:12px}
 dialog .head h2{font-size:clamp(23px,7.4vw,32px)}
+dialog .head h2 small{display:table;margin-bottom:12px;padding:5px 10px;background:var(--lime);color:#191919;font-size:16px;letter-spacing:.02em}
 dialog .head+p{margin-top:14px}
 dialog h3{font-size:22px;margin-top:34px}
 dialog form{margin-top:14px}
