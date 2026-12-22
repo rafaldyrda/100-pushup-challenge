@@ -110,12 +110,21 @@ function landing() {
     [20, "after work"], [20, "before dinner"], [20, "before bed"]
   ];
   const gains = [
+    ["Look better", "Give your chest, shoulders and arms daily work and they start to show it. You stand taller, too."],
+    ["Feel better", "More energy, a clearer head, and the quiet pride of having your 100 done. Across 33 clinical trials, strength training even eased symptoms of depression."],
     ["Get stronger", "Push-ups work your chest, shoulders, arms and core at the same time. All you need is a floor."],
     ["Look after your heart", "Researchers followed 1,104 firefighters for 10 years. Men who could do more than 40 push-ups had far fewer heart problems than men who managed fewer than 10."],
     ["Stack the odds of a longer life", "Regular strength exercise is linked to a 10 to 17% lower risk of early death, heart disease and diabetes."],
-    ["Lift your mood", "Across 33 clinical trials, strength training eased symptoms of depression."],
     ["Build a habit that sticks", "In a London study, a new habit took 66 days on average to feel automatic. One month gets you nearly halfway, and a single missed day didn't set people back."],
     ["Prove it to yourself", "Keep one promise to yourself for a whole month, and the next one gets easier to believe."]
+  ];
+  const ego = [
+    ["Bench-press muscle, no bench", "In an 8-week study, push-ups built chest and arm muscle as well as bench pressing the same load did."],
+    ["The pump is real", "After a hard set, extra blood rushes into the muscles you just worked, so they look bigger for a while. Mirrors are allowed."],
+    ["You feel strong before you look it", "In the first weeks, your nerves get better at firing the muscle you already have. Sets that shook you on day 1 feel easier by day 20."],
+    ["You carry yourself differently", "Strength shows in how you walk into a room. In studies of young people, strength training raised their sense of self-worth."],
+    ["You burn more fuel", "Working muscles pull sugar out of your blood and use it for energy. Every set counts."],
+    ["You'll always have an answer", "\"How many push-ups can you do?\" Most people change the subject. You'll just get down on the floor."]
   ];
   const rules = [
     ["100 a day", "Do them in one go or in small sets. Log each set with one tap."],
@@ -151,8 +160,13 @@ function landing() {
       <ul class="split">${day.map(([n, when]) => `<li><b>${n}</b><span style="--w:${n * 5}%">${t(when)}</span></li>`).join("")}<li class="sum"><b>100</b><span>${t("Done. No gym needed.")}</span></li></ul></section>
 
     <section class="band white"><h2>${t("What you get out of it")}</h2>
-      <dl class="rules">${gains.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>
-      <p class="proof">${t("Sources:")} ${link("https://pmc.ncbi.nlm.nih.gov/articles/PMC6484614", "JAMA Network Open 2019")}, ${link("https://pubmed.ncbi.nlm.nih.gov/35228201/", "British Journal of Sports Medicine 2022")}, ${link("https://pubmed.ncbi.nlm.nih.gov/29800984/", "JAMA Psychiatry 2018")}, ${link("https://www.ucl.ac.uk/news/2009/aug/how-long-does-it-take-form-habit", "UCL 2009")}. ${t("The heart and longevity studies show a link, not a guarantee, and none of them tested this challenge.")}</p></section>
+      <dl class="rules">${gains.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl></section>
+
+    <section><h2>${t("Now, about your ego")}</h2>
+      <p class="lead-in">${t("Go on, enjoy it. You'll have earned it.")}</p>
+      <dl class="rules dark">${ego.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>
+      <div class="warning"><h3>${t("Warning: one known side effect")}</h3><p><b>${t("You'll need new T-shirts.")}</b> ${t("The old ones may get tight around the chest and arms. We accept no responsibility for burst seams.")}</p></div>
+      <p class="proof">${t("Sources:")} ${link("https://pmc.ncbi.nlm.nih.gov/articles/PMC6484614", "JAMA Network Open 2019")}, ${link("https://pubmed.ncbi.nlm.nih.gov/35228201/", "British Journal of Sports Medicine 2022")}, ${link("https://pubmed.ncbi.nlm.nih.gov/29800984/", "JAMA Psychiatry 2018")}, ${link("https://www.ucl.ac.uk/news/2009/aug/how-long-does-it-take-form-habit", "UCL 2009")}, ${link("https://pubmed.ncbi.nlm.nih.gov/29541130/", "Journal of Exercise Science & Fitness 2017")}, ${link("https://pmc.ncbi.nlm.nih.gov/articles/PMC6609926", "Sports Medicine Open 2019")}. ${t("The heart and longevity studies show a link, not a guarantee, and none of them tested this challenge.")}</p></section>
 
     <section><h2>${t("How it works")}</h2><dl class="rules dark">${rules.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>${buttons}</section>
 

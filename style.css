@@ -139,6 +139,11 @@ a.solid,.outline{text-decoration:none}
 .split .sum b{color:var(--lime)}
 .split .sum span{background:var(--lime);color:#191919;font-weight:700}
 .rules.dark div{border-top-color:var(--lime)}
+.warning{margin-top:22px;padding:6px;background:repeating-linear-gradient(-45deg,#191919 0 14px,var(--lime) 14px 28px)}
+.warning{color:#191919}
+.warning h3{padding:16px 16px 0;background:#fff;font-size:22px}
+.warning p{padding:8px 16px 18px;background:#fff;font-size:18px}
+.warning b{font-weight:700}
 .proof{margin-top:14px;font-size:14px;color:var(--soft)}
 .doubts{margin-top:16px;border-bottom:3px solid var(--text)}
 .doubts details{border-top:3px solid var(--text)}
