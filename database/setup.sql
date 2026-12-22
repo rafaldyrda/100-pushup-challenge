@@ -1,4 +1,4 @@
--- Hundo Challenge: database setup.
+-- 100 Pushup Challenge: database setup.
 -- Paste this whole file into the Supabase SQL Editor and press Run.
 -- It finishes by showing the invite code of the first challenge. Running it again is safe and keeps all data.
 

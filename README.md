@@ -1,4 +1,4 @@
-# Hundo Challenge
+# 100 Pushup Challenge
 
 100 push-ups a day for a full month, with friends. Anyone can start a challenge for a calendar month and invite others with a code. It's a web app that installs to the home screen on iPhone and Android.
 

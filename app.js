@@ -36,7 +36,8 @@ async function call(fn, args) {
     data = await res.json();
   } catch { throw { code: "network", message: t("Can't reach the scoreboard. Check your connection and try again.") }; }
   if (!res.ok) throw { code: "server", message: t("The scoreboard isn't responding properly. Tell your organizer.") };
-  if (data.error) throw { code: data.error, message: t(data.message) };
+  if (data.error) throw { code: data.error, message: data.error === "taken"
+    ? t("Someone in this challenge already has that name. If it's you, sign in. If not, add an initial, like Adam K.") : t(data.message) };
   return data;
 }
 
@@ -80,7 +81,7 @@ function wireLang(root, redraw) {
 // ---------- Landing page, sign in, join, start ----------
 let invite = "";      // code from an invite link
 const monthName = (d, zone = "UTC") => { const m = new Date(d + "T00:00Z").toLocaleDateString(lang, { month: "long", timeZone: zone }); return m[0].toUpperCase() + m.slice(1); };
-const brand = '<h1 class="brand"><span>Hundo</span> <span class="slab">Challenge</span></h1>';
+const brand = '<h1 class="brand"><span>100 Pushup</span> <span class="slab">Challenge</span></h1>';
 
 function route() {
   const m = location.hash.match(/^#invite=([a-z0-9]{8})$/i);
@@ -335,7 +336,7 @@ function openMenu() {
   const nameOf = id => board.players.find(p => p.id === id).name;
   wireLang(sheet, () => { home(); openMenu(); });
   if ($("#share")) $("#share").onclick = async () => {
-    const text = t("Join my Hundo Challenge, 100 push-ups a day all {month}: {link}\nInvite code: {code}", { month: monthName(c.start), link, code: c.invite_code });
+    const text = t("Join my 100 Pushup Challenge, 100 push-ups a day all {month}: {link}\nInvite code: {code}", { month: monthName(c.start), link, code: c.invite_code });
     try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); toast(t("Invite copied")); } }
     catch (e) { if (e.name !== "AbortError") toast(t("Couldn't share. Copy the code instead.")); }
   };

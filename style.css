@@ -105,9 +105,9 @@ td:nth-child(3){font-weight:800;font-style:italic;font-size:26px;line-height:1}
 .key i{display:block;width:10px;height:18px}
 
 .gate .scene::after,.scene:has(.winner)::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(rgb(25 25 25/.94) 34%,rgb(25 25 25/0) 72%)}
-.brand{margin-top:14px;font-size:clamp(50px,15.500vw,74px);font-weight:800;font-style:italic;line-height:.96}
+.brand{margin-top:14px;font-size:clamp(36px,12.4vw,60px);font-weight:800;font-style:italic;line-height:.96}
 .brand span{display:table}
-.brand .slab{margin:4px 0 0 4px;padding:.02em .2em .04em .16em;background:var(--lime);color:#191919;font-size:.82em;clip-path:polygon(.24em 0,100% 0,calc(100% - .24em) 100%,0 100%);padding-left:.28em;padding-right:.3em}
+.brand .slab{margin:4px 0 0 4px;padding:.02em .2em .04em .16em;background:var(--lime);color:#191919;clip-path:polygon(.24em 0,100% 0,calc(100% - .24em) 100%,0 100%);padding-left:.28em;padding-right:.3em}
 .gate .athlete{margin-top:78px}
 .top{display:flex;justify-content:space-between;align-items:center}
 .small .scene{padding-bottom:34px}
