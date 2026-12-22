@@ -244,6 +244,8 @@ const POLISH = {
   "How to do a proper push-up": "Jak poprawnie robić pompki",
   "Video by THENX, in English.": "Film kanału THENX, po angielsku.",
   "Open it on YouTube": "Otwórz w YouTube",
+  "Anyone can still join. The days before they join count as missed.": "Nadal można dołączyć. Dni sprzed dołączenia liczą się jako braki.",
+  "The more friends, the better the race. Your link fills in the code for them.": "Im więcej znajomych, tym lepszy wyścig. Link sam wpisze im kod.",
   "Sign out": "Wyloguj się",
 
   // Messages sent by the database

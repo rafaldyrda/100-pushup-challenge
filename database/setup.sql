@@ -157,7 +157,7 @@ language sql stable as $$
        ((private.today_for(p_me.tz) + 1)::timestamp at time zone p_me.tz) - private.clock())::int,
     'challenge', (select json_build_object('start', start_date, 'end', end_date, 'goal', goal, 'stake', stake, 'rest_days', rest_days,
        'pot_open', private.today_for(p_me.tz) < start_date,
-       'invite_code', case when p_me.is_organizer then invite_code end) from c),
+       'invite_code', invite_code) from c),
     'players', (select json_agg(json_build_object(
        'id', p.id, 'name', p.name, 'tz', case when p.id = p_me.id then p.tz end, 'organizer', p.is_organizer, 'today', p.today,
        'sets', coalesce((select json_agg(json_build_object('id', s.id, 'reps',

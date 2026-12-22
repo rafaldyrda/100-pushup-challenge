@@ -80,6 +80,8 @@ background:radial-gradient(circle,transparent 57%,rgb(0 0 0/.6) 58% 60%,transpar
 .plate:active:not(:disabled){transform:translateY(4px);box-shadow:0 1px 0 #000,0 3px 6px rgb(0 0 0/.5)}
 .undo{min-height:46px;margin-top:14px;display:flex;justify-content:center;align-items:center;gap:10px}
 .undo .link{color:#fff}
+.invite{margin-top:26px}
+.invite .quiet{margin-top:10px;text-align:center}
 .howto{display:inline-flex;align-items:center;gap:10px;min-height:44px;margin:2px 0 6px;padding:6px 0;border:0;background:none;font-weight:600;text-decoration:underline;text-decoration-color:var(--lime);text-decoration-thickness:3px;text-underline-offset:5px}
 .howto i{width:30px;height:22px;border-radius:5px;background:linear-gradient(#191919,#191919) center/0 0 no-repeat,var(--lime);position:relative}
 .howto i::after{content:"";position:absolute;left:11px;top:5px;width:10px;height:12px;background:#191919;clip-path:polygon(0 0,100% 50%,0 100%)}

@@ -39,6 +39,9 @@ English and Polish. The app follows the phone's language, and players can switch
 ## Challenges
 Each challenge covers one calendar month and has its own invite code, players, standings and pot. Whoever starts it is the organizer. A phone is signed in to one challenge at a time. At most 30 new challenges can be started per day.
 
+## Inviting
+Every player has an **Invite friends** button on the tracking page. It shares a link that fills in the invite code. Only the organizer can replace the code.
+
 ## Organizer tools
 The organizer sees a **Manage challenge** bar at the top of the home screen. From there they can share the invite, get a new code, and open any player to mark the pot as paid, fix a day, rename them, reset their password, hand over the organizer role or remove them.
 

@@ -322,6 +322,8 @@ function home() {
     ${total >= c.goal && !before ? `<p class="banner">${t("100 is all you need. Extra push-ups are private and only count if there's a tie at the end.")}${board.my_extra ? ` <b>${t("Your extras this month: {n}", { n: num(board.my_extra) })}</b>` : ""}</p>` : ""}
     ${before ? `<p class="banner">${t("You can practice now. Scoring starts on {day}, when everyone goes back to zero.", { day: niceDay(c.start) })}</p>` : ""}
   </div>
+  <div class="invite"><button class="solid" id="invite">${t("Invite friends")}</button>
+    <p class="quiet">${t(during ? "Anyone can still join. The days before they join count as missed." : "The more friends, the better the race. Your link fills in the code for them.")}</p></div>
   <section><h2>${t("Today's race")}</h2><ol class="race">${race.map(p => `
     <li class="${p.id === me.id ? "me" : ""}"><div class="top"><span class="name">${esc(p.name)}${p.id === me.id ? " " + t("(you)") : ""}</span><b>${p.t < c.goal && p.rests.includes(p.today) ? `<small>${t("Rest day")}</small> ` : ""}${num(p.t)}${p.t >= c.goal ? check() : ""}</b></div>
     <div class="bar${p.t < c.goal && p.rests.includes(p.today) ? " resting" : ""}" aria-hidden="true">${bar(p.sets, c.goal)}</div></li>`).join("")}</ol></section>`}
@@ -339,6 +341,7 @@ function home() {
   Athlete.show(false);
   wireLang(app, home);
   $("#rules").onclick = openRules;
+  if ($("#invite")) $("#invite").onclick = shareInvite;
   if ($("#howto")) $("#howto").onclick = openVideo;
   if ($("#rest")) $("#rest").onclick = () => {
     if (resting) return change("set_rest", { p_on: false }, t("Rest day cancelled"));
@@ -433,6 +436,19 @@ function openVideo() {
 }
 sheet.addEventListener("close", () => $("iframe", sheet)?.remove());
 
+// Opens the phone's share menu. Where there is none, copies the invite and shows it.
+async function shareInvite() {
+  const c = board.challenge, link = location.origin + location.pathname + "#invite=" + c.invite_code;
+  const text = t("Join my 100 Pushups a Day Challenge for all of {month}: {link}\nInvite code: {code}", { month: lang === "pl" ? monthName(c.start).toLowerCase() : monthName(c.start), link, code: c.invite_code });
+  try {
+    if (navigator.share) return await navigator.share({ text });
+    await navigator.clipboard.writeText(text); toast(t("Invite copied"));
+  } catch (e) {
+    if (e.name === "AbortError") return;
+    open(t("Invite friends"), `<p style="margin-top:14px">${t("Share the app link and this code:")}</p><p class="code">${esc(c.invite_code)}</p><p class="quiet" style="overflow-wrap:anywhere;user-select:all">${esc(link)}</p>`);
+  }
+}
+
 function openRules() {
   open(t("The rules"), rulesList());
   sheet.scrollTop = 0;
@@ -468,7 +484,7 @@ function onTap(selector, work) {
 function openAdmin() {
   const c = board.challenge, me = board.players.find(p => p.id === board.me);
   if (!me.organizer) return;
-  const inPot = board.players.filter(p => p.pot), link = location.origin + location.pathname + "#invite=" + c.invite_code;
+  const inPot = board.players.filter(p => p.pot);
   open(t("Manage challenge"), `
     <h3>${t("Players ({n})", { n: board.players.length })}</h3>
     <p class="quiet">${t("Tap a player to fix a day, reset their password, rename or remove them.")}</p>
@@ -484,11 +500,7 @@ function openAdmin() {
     <p class="quiet">${t("A new code stops the old one from working. Everyone who has joined stays in.")}</p>`);
   sheet.scrollTop = 0;
   sheet.querySelectorAll("[data-player]").forEach(b => b.onclick = () => openPlayer(b.dataset.player));
-  $("#share").onclick = async () => {
-    const text = t("Join my 100 Pushups a Day Challenge for all of {month}: {link}\nInvite code: {code}", { month: monthName(c.start), link, code: c.invite_code });
-    try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); toast(t("Invite copied")); } }
-    catch (e) { if (e.name !== "AbortError") toast(t("Couldn't share. Copy the code instead.")); }
-  };
+  $("#share").onclick = shareInvite;
   onTap("#newcode", async () => {
     if (confirm(t("Get a new code? Invites you've already sent will stop working."))) await manage("organizer_new_code", {}, t("New code ready"), openAdmin);
   });
