@@ -97,6 +97,26 @@ function route() {
 addEventListener("hashchange", route);
 
 function landing() {
+  // The next challenge anyone can still start: the 1st of the coming month.
+  const now = new Date(), first = now.getDate() === 1 ? 0 : 1;
+  const start = new Date(now.getFullYear(), now.getMonth() + first, 1);
+  const length = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate();
+  const days = Math.round((Date.UTC(start.getFullYear(), start.getMonth(), 1) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
+  const total = num(length * 100);
+  const link = (url, name) => `<a href="${url}" target="_blank" rel="noopener">${name}</a>`;
+
+  const day = [
+    [10, "before your shower"], [10, "while the coffee brews"], [20, "at lunch"],
+    [20, "after work"], [20, "before dinner"], [20, "before bed"]
+  ];
+  const gains = [
+    ["Get stronger", "Push-ups work your chest, shoulders, arms and core at the same time. All you need is a floor."],
+    ["Look after your heart", "Researchers followed 1,104 firefighters for 10 years. Men who could do more than 40 push-ups had far fewer heart problems than men who managed fewer than 10."],
+    ["Stack the odds of a longer life", "Regular strength exercise is linked to a 10 to 17% lower risk of early death, heart disease and diabetes."],
+    ["Lift your mood", "Across 33 clinical trials, strength training eased symptoms of depression."],
+    ["Build a habit that sticks", "In a London study, a new habit took 66 days on average to feel automatic. One month gets you nearly halfway, and a single missed day didn't set people back."],
+    ["Prove it to yourself", "Keep one promise to yourself for a whole month, and the next one gets easier to believe."]
+  ];
   const rules = [
     ["100 a day", "Do them in one go or in small sets. Log each set with one tap."],
     ["Midnight is the deadline", "Your day runs midnight to midnight, in your own time zone."],
@@ -104,20 +124,61 @@ function landing() {
     ["Extras stay private", "100 is all you need. Nobody sees how many more you did. They only break a tie at the end."],
     ["Most days wins", "Whoever hits 100 on the most days that month wins the challenge."]
   ];
-  const buttons = `<div class="cta"><a class="solid" href="#join">${t("Join a challenge")}</a><a class="outline" href="#start">${t("Start a new challenge")}</a></div>`;
-  app.innerHTML = `<div class="gate"><div class="scene">${GYM}
+  const doubts = [
+    ["I can't do 10 in a row.", "Then do sets of 3 or 5. You can start on your knees or with your hands on a bench. Just agree with your group on what counts."],
+    ["Isn't 100 a day a lot?", "It's real work, and that's the point. Spread it out. If something hurts, stop and rest. Missing a day doesn't knock you out."],
+    ["I don't have time.", "You don't need an hour. You need a few short sets, in the gaps you already have."],
+    ["What if I fall behind?", "You keep playing. Someone who comes back after a bad day beats someone who quits."],
+    ["What does it cost?", "Nothing. The money pot is optional, and most of the fun is beating your friends."],
+    ["Can't people just lie?", "They can. But they'd be lying to their friends, every day, for a month."]
+  ];
+  const buttons = `<div class="cta"><a class="solid" href="#join">${t("Yes, I'm in")}</a><a class="outline" href="#start">${t("Start one with my friends")}</a><p class="quiet">${t("Free. No app store. Takes about a minute.")}</p></div>`;
+
+  app.innerHTML = `<div class="gate sales"><div class="scene">${GYM}
       <div class="top"><a class="link" href="#signin">${t("Sign in")}</a>${langSwitch()}</div>${brand}${Athlete.svg}</div>
-    <p class="pitch"><strong>${t("100 push-ups a day. One full month. You against your friends.")}</strong></p>
-    <p class="lead-in">${t("Build the habit, log every set, and see who shows up every single day.")}</p>
-    ${invite ? `<p class="banner">${t("You've been invited. Your code is filled in, so just tap Join a challenge.")}</p>` : ""}
+    <h2 class="headline">${t("Do {total} push-ups in one month.", { total }).replace("push-ups", '<span class="nb">push-ups</span>')} <em>${t("No gym. No gear. No excuses.")}</em></h2>
+    <p class="lead-in">${t("100 a day, in small sets, with your friends watching the scoreboard. That last part is why you'll actually do it.")}</p>
+    ${invite ? `<p class="banner">${t("A friend invited you. Your code is already filled in, so just tap Yes, I'm in.")}</p>` : ""}
+    ${days ? `<p class="countdown"><strong>${days}</strong><span>${t(days === 1 ? "day until the next challenge starts" : "days until the next challenge starts")}<br><b>${esc(start.toLocaleDateString(lang, { day: "numeric", month: "long" }))}</b></span></p>` : ""}
     ${buttons}
-    <section class="band white"><h2>${t("How it works")}</h2><dl class="rules">${rules.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl></section>
-    <section class="band lime"><h2>${t("Want to raise the stakes?")}</h2>
+
+    <section class="band white"><h2>${t("You don't need another plan. You need someone to notice.")}</h2>
+      <div class="story"><p>${t("You already know push-ups work. Knowing was never the problem.")}</p>
+      <p>${t("The problem is day 9. It's cold, you're tired, and nobody will know if you skip. So you skip. Then you skip again.")}</p>
+      <p>${t("This challenge fixes exactly that. Your friends see your bar, and you see theirs. An empty bar at 10 pm is very hard to ignore.")}</p></div></section>
+
+    <section><h2>${t("100 sounds like a lot. Until you split it up.")}</h2>
+      <ul class="split">${day.map(([n, when]) => `<li><b>${n}</b><span style="--w:${n * 5}%">${t(when)}</span></li>`).join("")}<li class="sum"><b>100</b><span>${t("Done. No gym needed.")}</span></li></ul></section>
+
+    <section class="band white"><h2>${t("What you get out of it")}</h2>
+      <dl class="rules">${gains.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>
+      <p class="proof">${t("Sources:")} ${link("https://pmc.ncbi.nlm.nih.gov/articles/PMC6484614", "JAMA Network Open 2019")}, ${link("https://pubmed.ncbi.nlm.nih.gov/35228201/", "British Journal of Sports Medicine 2022")}, ${link("https://pubmed.ncbi.nlm.nih.gov/29800984/", "JAMA Psychiatry 2018")}, ${link("https://www.ucl.ac.uk/news/2009/aug/how-long-does-it-take-form-habit", "UCL 2009")}. ${t("The heart and longevity studies show a link, not a guarantee, and none of them tested this challenge.")}</p></section>
+
+    <section><h2>${t("How it works")}</h2><dl class="rules dark">${rules.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>${buttons}</section>
+
+    <section class="band lime"><h2>${t("Put your money where your push-ups are")}</h2>
       <p class="pot-pitch">${t("There's an optional money pot: 100 zł each, or the same value in dollars. The best player in the pot takes it all.")}</p>
-      <p class="quiet">${t("The app only keeps track. You pay and settle up between yourselves.")}</p></section>
-    <section><h2>${t("Ready?")}</h2><p class="lead-in">${t("Got a code from a friend? Join them. No code? Start your own and invite your crew.")}</p>${buttons}</section></div>`;
+      <p class="quiet">${t("It locks when the challenge starts. The app only keeps track. You pay and settle up between yourselves.")}</p></section>
+
+    <section class="band white"><h2>${t("Yes, but...")}</h2>
+      <div class="doubts">${doubts.map(([q, a]) => `<details><summary>${t(q)}</summary><p>${t(a)}</p></details>`).join("")}</div></section>
+
+    <section class="close"><h2>${t("A month from now, you'll wish you had started.")}</h2>
+      <p class="lead-in">${t("The month will pass either way. You can finish it with {total} push-ups behind you, or with the same promise you made last year.", { total })}</p>
+      ${buttons}
+      <p class="ps"><b>${t("P.S.")}</b> ${t("Ten push-ups take less than a minute. Do ten right now, then tap Yes, I'm in. You've already started.")}</p>
+      <p class="quiet">${t("New to exercise, pregnant, or living with a heart, shoulder or wrist problem? Check with your doctor first. Stop if you feel chest pain, dizziness or sharp pain.")}</p></section>
+    <div class="stick" hidden><a class="solid" href="#join">${t("Yes, I'm in")}</a></div></div>`;
   Athlete.show(true);
   wireLang(app, landing);
+
+  // Keep one button in reach whenever none of the others are on screen.
+  const stick = $(".stick", app), seen = new Set();
+  const watch = new IntersectionObserver(list => {
+    list.forEach(e => e.isIntersecting ? seen.add(e.target) : seen.delete(e.target));
+    stick.hidden = seen.size > 0 || scrollY < 300;
+  });
+  app.querySelectorAll(".cta, .close").forEach(b => watch.observe(b));
 }
 
 function gate(mode, message = "", askCode = false) {
