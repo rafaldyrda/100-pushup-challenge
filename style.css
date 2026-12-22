@@ -283,10 +283,10 @@ dialog .langs>div{position:static;width:100%}
 .pot-choice input{flex:none;width:26px;min-height:26px;height:26px;margin:0;accent-color:var(--lime)}
 .pot-choice small{display:block;margin-top:3px}
 .pot .sum{font-size:78px;line-height:1;font-weight:800;font-style:italic;letter-spacing:-.03em;margin:8px 0 6px}
-.pot .quiet{margin-top:8px}
-.pot button{margin-top:16px}
+.pot .sum{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px}
+.pot .sum small{font-size:24px;line-height:1.2;letter-spacing:0;white-space:nowrap}
+.pot ul{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:12px}
 .lime .solid{background:#191919;color:var(--lime)}
-.pot .link{text-decoration-color:#191919}
 
 dialog{border:0;border-top:6px solid var(--lime);padding:20px 20px calc(24px + env(safe-area-inset-bottom));width:100%;max-width:480px;max-height:92dvh;margin:auto auto 0;background:var(--ink);color:var(--text);overflow:auto}
 dialog::backdrop{background:rgb(0 0 0/.75)}

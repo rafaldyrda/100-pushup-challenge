@@ -200,7 +200,7 @@ const RULES = [
   ["Extras stay private", "100 is all you need. Nobody sees how many more you did. They only break a tie at the end."],
   ["Most days wins", "Whoever has the most completed days that month wins the challenge. Rest days count."]
 ];
-const POT_RULE = ["The 100 zł pot is a one-time offer", "It's optional, and you're asked once, right after you sign up. Join then or not at all. Joining is final."];
+const POT_RULE = ["The 100 zł pot is a one-time offer", "It's optional, and you're asked once, right after you sign up. Join then or not at all, and joining is final. The best player in the pot takes it all. If it's still a tie after extras, they split it."];
 const rulesList = (rules = RULES) => `<dl class="rules dark">${rules.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>`;
 
 function landing() {
@@ -405,7 +405,7 @@ function home() {
   shown = marks.length;
 
   const race = players.map(p => ({ ...p, t: Math.min(sum(p.sets), c.goal) })).sort((a, b) => b.t - a.t);
-  const order = ranked(), pot = potSection(c, me, after), pics = photoSection(c);
+  const order = ranked(), pot = potSection(c, after), pics = photoSection(c);
 
   // Each section below has a different background from the ones above and below it.
   app.innerHTML = `
@@ -462,15 +462,12 @@ function home() {
   if ($("#undo")) $("#undo").onclick = () => change("undo_set", { p_id: last.id }, t("Removed {n}", { n: last.reps }));
 }
 
-function potSection(c, me, after) {
-  const inPot = board.players.filter(p => p.pot);
+function potSection(c, after) {
+  const inPot = ranked().filter(p => p.pot);
   if (!inPot.length) return "";
   return `<section class="band lime pot"><h2>${t("The money pot")}</h2>
-    <p class="sum">${num(inPot.length * c.stake)} zł</p>
-    <p>${t("In the pot: {names}", { names: esc(inPot.map(p => p.paid ? `${p.name} (${t("paid")})` : p.name).join(", ")) })}</p>
-    ${after ? "" : `<p class="quiet">${t("Optional: {n} zł each, or the same value in dollars. The best player in the pot takes it all. If they still tie on extras, they split it.", { n: c.stake })}</p>`}
-    <p class="quiet">${t("The app only keeps track. You pay and settle up between yourselves.")}</p>
-${me.pot && !after ? `<p class="quiet"><b>${t("You're in. Joining is final.")}</b></p>` : ""}</section>`;
+    <p class="sum">${num(inPot.length * c.stake)} zł${after ? "" : ` <small>${t("to win")}</small>`}</p>
+    <ul>${inPot.map(p => `<li>${who(p, 40)}</li>`).join("")}</ul></section>`;
 }
 
 function bar(sets, goal) {
