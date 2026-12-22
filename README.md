@@ -40,7 +40,7 @@ English and Polish. The app follows the phone's language, and players can switch
 Each challenge covers one calendar month and has its own invite code, players, standings and pot. Whoever starts it is the organizer. A phone is signed in to one challenge at a time. At most 30 new challenges can be started per day.
 
 ## Inviting
-Every player has an **Invite friends** button on the tracking page. It shares a link that fills in the invite code. Only the organizer can replace the code.
+Every player has an **Invite friends** section on the tracking page. It shares a link that fills in the invite code. Only the organizer can replace the code.
 
 ## Reminders
 Players can turn on phone notifications on the tracking page: at 6 a.m. every day of the challenge, and at 8 p.m. if they haven't finished. Times follow the time zone each player's phone had when they joined. Nobody is reminded on a rest day or once their 100 is done.

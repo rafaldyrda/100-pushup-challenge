@@ -53,7 +53,8 @@ dialog p+.solid{margin-top:12px}
 section{margin-top:44px}
 .band{margin-left:-20px;margin-right:-20px;padding:40px 20px 34px}
 .band+.band{margin-top:0}
-.white{background:#fff;--text:#191919;--soft:#555;--line:#d6d6d6;color:var(--text)}
+.dark{background:var(--ink)}
+.white{color-scheme:light;background:#fff;--text:#191919;--soft:#555;--line:#d6d6d6;color:var(--text)}
 .lime{background:var(--lime);--text:#191919;--soft:#191919;color:var(--text)}
 .day{text-align:center}
 .ring{position:relative;width:min(282px,76vw);margin:14px auto 4px}
@@ -80,10 +81,12 @@ background:radial-gradient(circle,transparent 57%,rgb(0 0 0/.6) 58% 60%,transpar
 .plate:active:not(:disabled){transform:translateY(4px);box-shadow:0 1px 0 #000,0 3px 6px rgb(0 0 0/.5)}
 .undo{min-height:46px;margin-top:14px;display:flex;justify-content:center;align-items:center;gap:10px}
 .undo .link{color:#fff}
-.invite{margin-top:26px}
+.invite .solid{margin-top:16px}
 .invite .quiet{margin-top:10px;text-align:center}
-.reminders{margin-top:26px;display:grid;gap:10px}
-.reminders h3{font-size:20px}
+.reminders{display:grid;gap:12px}
+.reminders h2{margin-bottom:4px}
+.white .outline,.lime .outline{border-color:#191919;color:#191919}
+.white .pot-choice{background:#f0f0f0;border-color:#191919}
 .reminders .outline{width:100%;background:none;cursor:pointer}
 .reminders .outline:disabled{opacity:.6}
 .reminders .quiet{text-align:center}
@@ -256,7 +259,7 @@ dialog .langs>div{position:static;width:100%}
 .pot .sum{font-size:78px;line-height:1;font-weight:800;font-style:italic;letter-spacing:-.03em;margin:8px 0 6px}
 .pot .quiet{margin-top:8px}
 .pot button{margin-top:16px}
-.pot .solid{background:#191919;color:var(--lime)}
+.lime .solid{background:#191919;color:var(--lime)}
 .pot .link{text-decoration-color:#191919}
 
 dialog{border:0;border-top:6px solid var(--lime);padding:20px 20px calc(24px + env(safe-area-inset-bottom));width:100%;max-width:480px;max-height:92dvh;margin:auto auto 0;background:var(--ink);color:var(--text);overflow:auto}

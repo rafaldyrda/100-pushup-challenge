@@ -223,6 +223,7 @@ const POLISH = {
   "This picture is still only on your phone. If you share it, you choose who gets it.": "Ten obraz jest nadal tylko na Twoim telefonie. Jeśli go udostępnisz, to Ty wybierasz komu.",
   "Share this picture": "Udostępnij ten obraz",
   "Back to my photos": "Wróć do moich zdjęć",
+  "Daily reminders": "Codzienne przypomnienia",
   "Turn on reminders": "Włącz przypomnienia",
   "A notification at 6 a.m., and another at 8 p.m. if you haven't finished your 100.": "Powiadomienie o 6:00 i drugie o 20:00, jeśli setka nie jest jeszcze zrobiona.",
   "Reminders are off": "Przypomnienia są wyłączone",

@@ -309,8 +309,9 @@ function home() {
   shown = marks.length;
 
   const race = players.map(p => ({ ...p, t: Math.min(sum(p.sets), c.goal) })).sort((a, b) => b.t - a.t);
-  const order = ranked();
+  const order = ranked(), pot = potSection(c, me, after);
 
+  // Each section below has a different background from the ones above and below it.
   app.innerHTML = `
   <div class="scene">${GYM}<header><p>${before ? t("Starts {day}", { day: niceDay(c.start) }) : after ? t("Challenge finished") : t("Day {n} of {length}", { n, length })}</p>${langSwitch(true)}<button class="link" id="menu">${esc(me.name)}</button></header>${me.organizer ? `<button class="organize" id="admin"><span>${t("You're the organizer")}</span><b>${t("Manage challenge")}</b></button>` : ""}
   ${after ? finish(order, me) : `
@@ -328,19 +329,19 @@ function home() {
     ${total >= c.goal && !before ? `<p class="banner">${t("100 is all you need. Extra push-ups are private and only count if there's a tie at the end.")}${board.my_extra ? ` <b>${t("Your extras this month: {n}", { n: num(board.my_extra) })}</b>` : ""}</p>` : ""}
     ${before ? `<p class="banner">${t("You can practice now. Scoring starts on {day}, when everyone goes back to zero.", { day: niceDay(c.start) })}</p>` : ""}
   </div>
-  <div class="invite"><button class="solid" id="invite">${t("Invite friends")}</button>
-    <p class="quiet">${t(during ? "Anyone can still join. The days before they join count as missed." : "The more friends, the better the race. Your link fills in the code for them.")}</p></div>
+  <section class="band lime invite"><h2>${t("Invite friends")}</h2><button class="solid" id="invite">${t("Share invite")}</button>
+    <p class="quiet">${t(during ? "Anyone can still join. The days before they join count as missed." : "The more friends, the better the race. Your link fills in the code for them.")}</p></section>
   ${remindersBox()}
-  <section><h2>${t("Today's race")}</h2><ol class="race">${race.map(p => `
+  <section class="band dark"><h2>${t("Today's race")}</h2><ol class="race">${race.map(p => `
     <li class="${p.id === me.id ? "me" : ""}"><div class="top"><span class="name">${esc(p.name)}${p.id === me.id ? " " + t("(you)") : ""}</span><b>${p.t < c.goal && p.rests.includes(p.today) ? `<small>${t("Rest day")}</small> ` : ""}${num(p.t)}${p.t >= c.goal ? check() : ""}</b></div>
     <div class="bar${p.t < c.goal && p.rests.includes(p.today) ? " resting" : ""}" aria-hidden="true">${bar(p.sets, c.goal)}</div></li>`).join("")}</ol></section>`}
   <section class="band white"><h2>${t("{month} standings", { month: monthName(c.start) })}</h2>
     <table><thead><tr><th><span aria-label="${t("Rank")}"></span></th>${["Player", "Days", "Streak", "Missed"].map(h => `<th>${t(h)}</th>`).join("")}</tr></thead><tbody>${order.map(p => {
       return `<tr class="${p.id === me.id ? "me " : ""}${p.rank === 1 && p.done ? "lead" : ""}"><td>${p.rank}</td><th scope="row">${esc(p.name)}</th><td>${p.done}</td><td>${p.streak}</td><td>${p.missed}</td></tr>`; }).join("")}</tbody></table>
     <p class="quiet" style="margin-top:10px">${t("Most completed days wins, and rest days count. If it's a tie at the end, extra push-ups decide.")}</p></section>
-  ${potSection(c, me, after)}
-  ${photoSection(c)}
-  <section><h2>${t("The month")}</h2><div class="months">
+  ${pot}
+  ${photoSection(c, pot ? "white" : "lime")}
+  <section class="band dark"><h2>${t("The month")}</h2><div class="months">
     <div class="scale" style="--n:${length}" aria-hidden="true">${[1, 8, 15, 22, 29].filter(d => d <= length).map(d => `<span style="grid-column:${d}">${d}</span>`).join("")}</div>
     ${order.map(p => month(p, c, length)).join("")}</div>
     <div class="key"><span><span class="squares"><i class="full"></i></span>${t("{goal} done", { goal: c.goal })}</span><span><span class="squares"><i style="--p:50%"></i></span>${t("In progress")}</span><span><span class="squares"><i class="miss" style="--p:40%"></i></span>${lang === "pl" ? t("Missed day") : "Missed"}</span><span><span class="squares"><i class="rested"></i></span>${t("Rest day")}</span></div>
@@ -449,9 +450,9 @@ async function loadReminders() {
 function remindersBox() {
   const on = reminders && (reminders.morning || reminders.evening), off = reminding ? "disabled" : "";
   const pick = (kind, title, note) => `<label class="pot-choice"><input type="checkbox" data-remind="${kind}" ${reminders[kind] ? "checked" : ""} ${off}><span><b>${title}</b><small>${note}</small></span></label>`;
-  return `<div class="reminders">${on
-    ? `<h3>${t("Reminders on this phone")}</h3>${pick("morning", t("6 a.m."), t("Every morning of the challenge."))}${pick("evening", t("8 p.m."), t("Only if you haven't finished your 100."))}`
-    : `<button class="outline" id="remind" ${off}>${t("Turn on reminders")}</button><p class="quiet">${t("A notification at 6 a.m., and another at 8 p.m. if you haven't finished your 100.")}</p>`}</div>`;
+  return `<section class="band white reminders"><h2>${t(on ? "Reminders on this phone" : "Daily reminders")}</h2>${on
+    ? `${pick("morning", t("6 a.m."), t("Every morning of the challenge."))}${pick("evening", t("8 p.m."), t("Only if you haven't finished your 100."))}`
+    : `<button class="outline" id="remind" ${off}>${t("Turn on reminders")}</button><p class="quiet">${t("A notification at 6 a.m., and another at 8 p.m. if you haven't finished your 100.")}</p>`}</section>`;
 }
 
 async function setReminders(morning, evening) {
@@ -554,7 +555,7 @@ async function loadPhotos() {
 
 const photosOpen = () => board.today >= board.challenge.end;      // after photos: from the last day on
 
-function photoSection(c) {
+function photoSection(c, color) {
   if (!photos || photosFor !== board.me) return "";
   const end = photosOpen();
   if (end && !has("before")) return "";
@@ -562,7 +563,7 @@ function photoSection(c) {
     : !end ? ["Your before photos are saved. Come back on {day} for the after photos.", "See my photos"]
       : !hasAll("after") ? ["You made it to the end. Time to see the difference.", "Add my after photos"]
         : ["Your before and after photos are ready.", "See the difference"];
-  return `<section class="photo-box"><h2>${t("Before and after")}</h2><p>${t(text, { day: niceDay(c.end) })}</p>
+  return `<section class="band ${color} photo-box"><h2>${t("Before and after")}</h2><p>${t(text, { day: niceDay(c.end) })}</p>
     <button class="outline" id="photos">${t(button)}</button><p class="quiet">${t("Only you can see your photos.")}</p></section>`;
 }
 
