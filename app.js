@@ -57,7 +57,7 @@ async function refresh(quiet) {
     const b = await call("get_board", { p_token: store.get() });
     if (v !== version) return;               // something newer arrived meanwhile
     accept(b); home();
-    if (!reminders) loadReminders();
+    if (!reminders) loadReminders().then(() => askReminders());
   } catch (e) {
     if (v !== version) return;
     if (e.code === "session") handle(e);
@@ -242,8 +242,9 @@ function gate(mode, message = "", askCode = false) {
     catch (e) { if (e.code === "which" && !askCode) return gate(mode, e.message, true); throw e; }
     invite = ""; store.set(result.token); shown = 0; accept(result.board);
     history.replaceState(null, "", location.pathname + location.search);
-    home(); scrollTo(0, 0); loadReminders();
+    home(); scrollTo(0, 0);
     if (start) openAdmin();
+    loadReminders().then(() => askReminders(true));
   });
 }
 
@@ -476,6 +477,20 @@ async function setReminders(morning, evening) {
     made?.unsubscribe().catch(() => {});
     handle(e.code ? e : { message: t("This phone couldn't turn on reminders. Try again.") });
   } finally { reminding = false; if (board) home(); }
+}
+
+// Asks after every sign-in, and once on phones that were already signed in.
+const ASKED = "pushups.asked";
+function askReminders(signedIn) {
+  if (!board || board.today > board.challenge.end) return;
+  if (canPush ? !reminders?.key || reminders.morning || reminders.evening || Notification.permission === "denied" : !ios || navigator.standalone) return;
+  if (sheet.open) return sheet.addEventListener("close", () => setTimeout(askReminders, 300, signedIn), { once: true });
+  try { if (!signedIn && localStorage.getItem(ASKED)) return; localStorage.setItem(ASKED, "1"); } catch { if (!signedIn) return; }
+  open(t("Want a daily reminder?"), `<p>${t("We can send a notification to this phone at 6 a.m., and another at 8 p.m. if you haven't finished your 100.")}</p>
+    <div class="ask"><button class="solid" id="yes">${t("Yes, remind me")}</button><button class="outline" id="later">${t("Not now")}</button></div>
+    <p class="quiet">${t("You can change this any time on the tracking page.")}</p>`);
+  $("#yes").onclick = () => { sheet.close(); setReminders(true, true); };
+  $("#later").onclick = () => sheet.close();
 }
 
 function remindersHelp(blocked) {

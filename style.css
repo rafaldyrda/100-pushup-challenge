@@ -87,6 +87,8 @@ background:radial-gradient(circle,transparent 57%,rgb(0 0 0/.6) 58% 60%,transpar
 .reminders .outline{width:100%;background:none;cursor:pointer}
 .reminders .outline:disabled{opacity:.6}
 .reminders .quiet{text-align:center}
+.ask{display:grid;gap:12px;margin:20px 0 14px}
+.ask .outline{background:none;cursor:pointer}
 .steps{margin:14px 0;padding-left:26px;display:grid;gap:10px}
 .steps li::marker{color:var(--lime);font-weight:700}
 .howto{display:inline-flex;align-items:center;gap:10px;min-height:44px;margin:2px 0 6px;padding:6px 0;border:0;background:none;font-weight:600;text-decoration:underline;text-decoration-color:var(--lime);text-decoration-thickness:3px;text-underline-offset:5px}

@@ -45,6 +45,7 @@ Every player has an **Invite friends** button on the tracking page. It shares a 
 ## Reminders
 Players can turn on phone notifications on the tracking page: at 6 a.m. every day of the challenge, and at 8 p.m. if they haven't finished. Times follow the time zone each player's phone had when they joined. Nobody is reminded on a rest day or once their 100 is done.
 
+- The app asks after every sign-in, and once on phones that were already signed in.
 - Every phone has to turn them on itself. On iPhone the app must be on the Home Screen (iOS 16.4 or later).
 - The database checks every 5 minutes who is due and wakes the sender, a Supabase Edge Function in `database/send-reminders`. Its texts, in English and Polish, are in `index.ts`.
 - To set it up on a new project: deploy that folder as an Edge Function named `send-reminders` with "Verify JWT" off (it checks its own secret), then run `update private.push_config set sender_url = 'https://YOUR-PROJECT.supabase.co/functions/v1/send-reminders';`
