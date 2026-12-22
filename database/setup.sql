@@ -305,15 +305,17 @@ begin
   return private.board(v_me);
 end $$;
 
--- Join or leave the money pot. Locks at midnight when the challenge starts.
+-- Join the money pot, until midnight when the challenge starts. Joining is final.
 create or replace function public.set_pot(p_token text, p_in boolean) returns json
 language plpgsql security definer set search_path = '' as $$
 declare v_me private.players := private.whoami(p_token);
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if not coalesce(p_in, false) then
+    return private.err('pot', 'Joining the pot is final. Only the organizer can take you out.'); end if;
   if private.today_for(v_me.tz) >= (select start_date from private.challenge where id = v_me.challenge_id) then
     return private.err('pot', 'The money pot closed when the challenge started.'); end if;
-  update private.players set in_pot = coalesce(p_in, false) where id = v_me.id;
+  update private.players set in_pot = true where id = v_me.id;
   return private.board(v_me);
 end $$;
 
@@ -421,6 +423,20 @@ begin
   return private.board(private.whoami(p_token));
 end $$;
 
+-- The only way out of the pot. The organizer can't use it on themselves.
+create or replace function public.organizer_remove_from_pot(p_token text, p_player uuid) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token);
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
+  if p_player = v_me.id then
+    return private.err('pot', 'Joining the pot is final for the organizer too.'); end if;
+  update private.players set in_pot = false, paid = false where id = p_player and challenge_id = v_me.challenge_id;
+  if not found then return private.err('player', 'That player is no longer in the challenge.'); end if;
+  return private.board(v_me);
+end $$;
+
 -- A new code stops the old one from working. Players who already joined are not affected.
 create or replace function public.organizer_new_code(p_token text) returns json
 language plpgsql security definer set search_path = '' as $$
@@ -439,7 +455,7 @@ begin
   for f in select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname in ('join_challenge','create_challenge','sign_in','sign_out','get_board','log_set',
       'undo_set','set_pot','set_rest','organizer_set_day','organizer_reset_pin','organizer_remove_player',
-      'organizer_update_player','organizer_hand_over','organizer_new_code')
+      'organizer_update_player','organizer_hand_over','organizer_new_code','organizer_remove_from_pot')
   loop
     execute format('revoke all on function %s from public', f);
     execute format('grant execute on function %s to anon', f);

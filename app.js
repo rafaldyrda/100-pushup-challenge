@@ -113,7 +113,8 @@ const RULES = [
   ["3 rest days a month", "In real muscle pain? Tap Rest day. It counts as a completed day, just like doing 100, and shows in its own color."],
   ["Missed a day? Keep going", "The day shows as missed and your streak restarts, but you stay in."],
   ["Extras stay private", "100 is all you need. Nobody sees how many more you did. They only break a tie at the end."],
-  ["Most days wins", "Whoever has the most completed days that month wins the challenge. Rest days count."]
+  ["Most days wins", "Whoever has the most completed days that month wins the challenge. Rest days count."],
+  ["The 100 zł pot closes at the start", "It's optional. You can join any time before the challenge starts, so for January that's until the end of December 31. Joining is final."]
 ];
 const rulesList = () => `<dl class="rules dark">${RULES.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>`;
 
@@ -174,7 +175,7 @@ function landing() {
 
     <section class="band lime"><h2>${t("Put your money where your push-ups are")}</h2>
       <p class="pot-pitch">${t("There's an optional money pot: 100 zł each, or the same value in dollars. The best player in the pot takes it all.")}</p>
-      <p class="quiet">${t("It locks when the challenge starts. The app only keeps track. You pay and settle up between yourselves.")}</p></section>
+      <p class="quiet">${t("You can join it until the challenge starts, and joining is final. The app only keeps track. You pay and settle up between yourselves.")}</p></section>
 
     <section class="band white"><h2>${t("Yes, but...")}</h2>
       <div class="doubts">${doubts.map(([q, a]) => `<details><summary>${t(q)}</summary><p>${t(a)}</p></details>`).join("")}</div></section>
@@ -217,7 +218,7 @@ function gate(mode, message = "", askCode = false) {
       <label>${t("Name / username")}${fresh ? `<small>${t("Other players see this. Use a nickname if you'd rather stay anonymous.")}</small>` : ""}<input name="name" maxlength="20" autocomplete="username" autocapitalize="words" spellcheck="false" required></label>
       <label>${t("Password")}${fresh ? `<small>${t("At least 6 characters. Don't reuse one from another account.")}</small>` : ""}
         <span class="secret"><input name="pin" type="password" maxlength="72" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="${fresh ? "new" : "current"}-password" required><button type="button" class="link" id="peek" aria-pressed="false">${t("Show")}</button></span></label>
-      ${fresh ? `<label class="pot-choice"><input type="checkbox" name="pot"><span><b>${t("Join the money pot: 100 zł")}</b><small>${t("Optional. 100 zł or the same value in dollars. The best player in the pot takes it all. You can change your mind until the challenge starts.")}</small></span></label>` : ""}
+      ${fresh ? `<label class="pot-choice"><input type="checkbox" name="pot"><span><b>${t("Join the money pot: 100 zł")}</b><small>${t("Optional. 100 zł or the same value in dollars. The best player in the pot takes it all. Joining is final. Not sure yet? You can still join later, until the challenge starts.")}</small></span></label>` : ""}
       <p class="error" role="alert">${esc(message)}</p>
       <button class="solid">${t(join ? "Join the challenge" : start ? "Start the challenge" : "Sign in")}</button>
     </form>
@@ -350,7 +351,9 @@ function home() {
   $("#menu").onclick = openMenu;
   if ($("#admin")) $("#admin").onclick = openAdmin;
   app.querySelectorAll("[data-reps]").forEach(b => b.onclick = () => log(+b.dataset.reps));
-  if ($("#pot")) $("#pot").onclick = () => change("set_pot", { p_in: !me.pot }, t(me.pot ? "You left the pot" : "You're in the pot"));
+  if ($("#pot")) $("#pot").onclick = () => {
+    if (confirm(t("Join the pot for {n} zł? This is final, you can't leave it later.", { n: c.stake }))) change("set_pot", { p_in: true }, t("You're in the pot"));
+  };
   if ($("#other")) $("#other").onclick = openOther;
   if ($("#undo")) $("#undo").onclick = () => change("undo_set", { p_id: last.id }, t("Removed {n}", { n: last.reps }));
 }
@@ -363,7 +366,9 @@ function potSection(c, me, after) {
     <p>${inPot.length ? t("In the pot: {names}", { names: esc(inPot.map(p => p.paid ? `${p.name} (${t("paid")})` : p.name).join(", ")) }) : t("Nobody is in yet.")}</p>
     ${after ? "" : `<p class="quiet">${t("Optional: {n} zł each, or the same value in dollars. The best player in the pot takes it all. If they still tie on extras, they split it.", { n: c.stake })}</p>`}
     <p class="quiet">${t("The app only keeps track. You pay and settle up between yourselves.")}</p>
-    ${c.pot_open ? `<button class="${me.pot ? "link" : "solid"}" id="pot">${t(me.pot ? "Leave the pot" : "Join the pot for {n} zł", { n: c.stake })}</button>` : ""}</section>`;
+${me.pot ? (after ? "" : `<p class="quiet"><b>${t("You're in. Joining is final.")}</b></p>`)
+      : c.pot_open ? `<button class="solid" id="pot">${t("Join the pot for {n} zł", { n: c.stake })}</button><p class="quiet">${t("Last day to join: {day}. Joining is final.", { day: niceDay(new Date((dayNo(c.start) - 1) * 864e5).toISOString().slice(0, 10)) })}</p>`
+      : after ? "" : `<p class="quiet">${t("The pot closed when the challenge started.")}</p>`}</section>`;
 }
 
 function bar(sets, goal) {
@@ -513,7 +518,7 @@ function openPlayer(id) {
   open(p.name, `
     <button class="link" id="back">${t("Back to all players")}</button>
     ${p.pot ? `<h3>${t("Money pot")}</h3><p>${t(p.paid ? "{name} has paid {n} zł." : "{name} hasn't paid the {n} zł yet.", { name: esc(p.name), n: c.stake })}</p>
-      <button class="${p.paid ? "link" : "solid"}" id="paid">${t(p.paid ? "Mark as not paid" : "Mark as paid")}</button>` : ""}
+      <button class="${p.paid ? "link" : "solid"}" id="paid">${t(p.paid ? "Mark as not paid" : "Mark as paid")}</button>${self ? "" : `<br><button class="link danger" id="potout">${t("Take {name} out of the pot", { name: esc(p.name) })}</button>`}` : ""}
     <h3>${t("Fix a day")}</h3>
     ${p.today >= c.start ? `<form id="fix" novalidate>
       <label>${t("Day")}<input name="day" type="date" min="${c.start}" max="${lastDay}" value="${lastDay}"></label>
@@ -530,6 +535,9 @@ function openPlayer(id) {
   sheet.scrollTop = 0;
   const again = () => openPlayer(id);
   $("#back").onclick = openAdmin;
+  onTap("#potout", async () => {
+    if (confirm(t("Take {name} out of the pot? If they paid, give the money back.", { name: p.name }))) await manage("organizer_remove_from_pot", { p_player: id }, t("Out of the pot: {name}", { name: p.name }), openAdmin);
+  });
   onTap("#paid", () => manage("organizer_update_player", { p_player: id, p_paid: !p.paid }, t(p.paid ? "Marked as not paid" : "Marked as paid"), openAdmin));
   if ($("#fix")) {
     const f = $("#fix"), fill = () => f.total.value = p.days[f.day.value] ?? "";
