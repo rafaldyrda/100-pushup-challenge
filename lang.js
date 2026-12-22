@@ -171,6 +171,8 @@ const POLISH = {
   "Enter an amount from 1 to 10,000.": "Wpisz kwotę od 1 do 10 000.",
   "Pick a currency from the list.": "Wybierz walutę z listy.",
   "This challenge has no money pot.": "To wyzwanie nie ma puli pieniężnej.",
+  "Show names": "Pokaż nazwy",
+  "Hide names": "Ukryj nazwy",
   "The money pot": "Pula pieniężna",
   "Joining the pot is final. Only the organizer can take you out.": "Z puli nie można się wycofać. Może Cię z niej usunąć tylko organizator.",
   "You're in the pot": "Grasz o pulę",

@@ -292,6 +292,8 @@ dialog .langs>div{position:static;width:100%}
 .pot .sum{white-space:nowrap;font-size:min(78px,calc(min(100vw,480px)*1.42/var(--len)));line-height:1;font-weight:800;font-style:italic;letter-spacing:-.03em;margin:8px 0 6px}
 .pot .sum{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px}
 .pot .sum small{font-size:24px;line-height:1.2;letter-spacing:0;white-space:nowrap}
+.pot-faces{display:grid;grid-template-columns:repeat(auto-fill,60px);gap:10px;margin-top:16px}
+.pot .link{margin-top:6px;text-decoration-color:#191919}
 .pot ul{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:12px}
 .lime .solid{background:#191919;color:var(--lime)}
 

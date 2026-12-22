@@ -461,6 +461,7 @@ function home() {
   if ($("#invite")) $("#invite").onclick = shareInvite;
   if ($("#howto")) $("#howto").onclick = openVideo;
   if ($("#photos")) $("#photos").onclick = openPhotos;
+  if ($("#potnames")) $("#potnames").onclick = () => { potNames = !potNames; home(); $("#potnames").focus({ preventScroll: true }); };
   if ($("#remind")) $("#remind").onclick = () => setReminders(true, true);
   app.querySelectorAll("[data-remind]").forEach(b => b.onchange = () => setReminders($("[data-remind=morning]").checked, $("[data-remind=evening]").checked));
   if ($("#rest")) $("#rest").onclick = () => {
@@ -474,13 +475,16 @@ function home() {
   if ($("#undo")) $("#undo").onclick = () => change("undo_set", { p_id: last.id }, t("Removed {n}", { n: last.reps }));
 }
 
+let potNames = false;    // whether the names are open
 function potSection(c, after) {
   const inPot = ranked().filter(p => p.pot);
   if (!inPot.length) return "";
   const sum = money(inPot.length * c.stake);
   return `<section class="band lime pot"><h2>${t("The money pot")}</h2>
     <p class="sum" style="--len:${sum.length}">${sum}${after ? "" : ` <small>${t("to win")}</small>`}</p>
-    <ul>${inPot.map(p => `<li>${who(p, 40)}</li>`).join("")}</ul></section>`;
+    ${potNames ? `<ul id="potlist">${inPot.map(p => `<li>${who(p, 40)}</li>`).join("")}</ul>`
+      : `<div class="pot-faces" id="potlist" role="img" aria-label="${esc(inPot.map(p => p.name).join(", "))}">${inPot.map(p => face(p, 60)).join("")}</div>`}
+    <button class="link" id="potnames" aria-expanded="${potNames}" aria-controls="potlist">${t(potNames ? "Hide names" : "Show names")}</button></section>`;
 }
 
 function bar(sets, goal) {
