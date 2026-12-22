@@ -43,6 +43,7 @@ async function call(fn, args) {
 function accept(b) {
   board = b; version++; lastSync = Date.now();
   midnight = Date.now() + b.seconds_left * 1000;
+  loadFaces();
 }
 
 function handle(err) {
@@ -69,6 +70,89 @@ async function refresh(quiet) {
 function retry(message) {
   app.innerHTML = `<div class="gate"><h2>${t("Can't load the scoreboard")}</h2><p style="margin:12px 0 20px">${esc(message)}</p><button class="solid">${t("Try again")}</button></div>`;
   $("button", app).onclick = () => refresh();
+}
+
+// ---------- Profile photos ----------
+// Everyone in the challenge sees these. Until a photo has loaded, or if there is none, the initial shows.
+let faces = {}, facesBusy = false, faceDraft = null;    // faceDraft: picked on the sign-up form, sent after joining
+const face = (p, size) => { const f = p.face && faces[p.id]; return `<span class="face" ${size ? `style="--d:${size}px"` : ""} data-initial="${esc([...p.name][0].toUpperCase())}" aria-hidden="true">${f ? `<img src="${f.url}" alt="">` : ""}</span>`; };
+const who = (p, size, extra = "") => `<span class="who">${face(p, size)}<span class="name">${esc(p.name)}${extra}</span></span>`;
+const dropFaces = () => { Object.values(faces).forEach(f => URL.revokeObjectURL(f.url)); faces = {}; faceDraft = null; };
+
+async function loadFaces() {
+  const token = store.get(), need = board.players.filter(p => p.face && faces[p.id]?.version !== p.face).map(p => p.id);
+  if (!need.length || facesBusy || !token) return;
+  facesBusy = true;
+  try {
+    const r = await call("get_faces", { p_token: token, p_players: need });
+    if (token !== store.get()) return;
+    for (const f of r.faces) {
+      if (faces[f.id]) URL.revokeObjectURL(faces[f.id].url);
+      faces[f.id] = { version: f.version, url: URL.createObjectURL(new Blob([Uint8Array.from(atob(f.image), c => c.charCodeAt(0))], { type: "image/jpeg" })) };
+    }
+    if (board && !busy) home();
+  } catch {} finally { facesBusy = false; }      // tried again with the next refresh
+}
+
+// Lets the player move and zoom, then gives back a small square JPEG (or null if they close the panel).
+async function cropFace(file) {
+  let src;
+  try {
+    const img = await readImage(file), k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    src = document.createElement("canvas"); src.width = Math.max(1, Math.round(img.naturalWidth * k)); src.height = Math.max(1, Math.round(img.naturalHeight * k));
+    src.getContext("2d").drawImage(img, 0, 0, src.width, src.height);
+  } catch { throw { message: t("That photo couldn't be saved. Try another one.") }; }
+  return new Promise(done => {
+    const S = 320, least = S / Math.min(src.width, src.height);
+    let zoom = 1, x = src.width / 2, y = src.height / 2, from = null, result = null;
+    open(t("Center your face"), `<canvas class="crop" width="${S}" height="${S}" tabindex="0" role="img" aria-label="${t("Your photo")}"></canvas>
+      <label>${t("Zoom")}<input type="range" id="zoom" min="1" max="5" step="0.02" value="1"></label>
+      <p class="quiet">${t("Drag the photo to move it.")}</p>
+      <div class="ask"><button class="solid" id="use">${t("Use this photo")}</button></div>`);
+    const cv = $(".crop", sheet), g = cv.getContext("2d");
+    const draw = () => {
+      const half = S / (least * zoom) / 2;
+      x = Math.min(Math.max(x, half), src.width - half); y = Math.min(Math.max(y, half), src.height - half);
+      g.fillStyle = "#fff"; g.fillRect(0, 0, S, S); g.drawImage(src, x - half, y - half, half * 2, half * 2, 0, 0, S, S);
+    };
+    const move = (dx, dy) => { const k = least * zoom * cv.clientWidth / S; x -= dx / k; y -= dy / k; draw(); };
+    cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); from = [e.clientX, e.clientY]; };
+    cv.onpointermove = e => { if (from) { move(e.clientX - from[0], e.clientY - from[1]); from = [e.clientX, e.clientY]; } };
+    cv.onpointerup = cv.onpointercancel = () => from = null;
+    cv.onkeydown = e => { const d = { ArrowLeft: [12, 0], ArrowRight: [-12, 0], ArrowUp: [0, 12], ArrowDown: [0, -12] }[e.key]; if (d) { e.preventDefault(); move(...d); } };
+    $("#zoom").oninput = e => { zoom = +e.target.value; draw(); };
+    $("#use").onclick = async () => { try { result = await toJpeg(cv); } catch {} sheet.close(); };
+    sheet.addEventListener("close", () => done(result), { once: true });
+    draw();
+  });
+}
+
+async function saveFace(blob) {
+  const bytes = blob && new Uint8Array(await blob.arrayBuffer());
+  accept(await call("set_face", { p_token: store.get(), p_image: bytes && btoa(bytes.reduce((s, b) => s + String.fromCharCode(b), "")) }));
+  home();
+}
+
+function openMyPhoto(problem = "") {
+  const me = board.players.find(p => p.id === board.me);
+  open(t("Your photo"), `<button class="link" id="back">${t("Back")}</button>
+    <div class="my-face">${face(me, 150)}</div>
+    <p class="quiet">${t("Everyone in your challenge can see it, next to your name.")}</p>
+    <p class="error" role="alert">${esc(problem)}</p>
+    <div class="ask"><label class="solid pick">${t(me.face ? "Change photo" : "Add a photo")}<input type="file" accept="image/*" id="facefile"></label></div>
+    ${me.face ? `<button class="link danger" id="noface">${t("Remove photo")}</button>` : ""}`);
+  $("#back").onclick = openMenu;
+  const save = async (blob, text) => {
+    try { await saveFace(blob); if (sheet.open) sheet.close(); toast(t(text)); }
+    catch (e) { e.code === "session" ? handle(e) : openMyPhoto(e.message || t("Something went wrong. Try again.")); }
+  };
+  $("#facefile").onchange = async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try { const blob = await cropFace(file); if (blob && board) await save(blob, "Photo saved"); }
+    catch (err) { openMyPhoto(err.message); }
+  };
+  if ($("#noface")) $("#noface").onclick = () => confirm(t("Remove your photo?")) && save(null, "Photo removed");
 }
 
 // ---------- Language ----------
@@ -213,6 +297,7 @@ function gate(mode, message = "", askCode = false) {
     ${start ? `<p class="lead-in">${t("Pick a month. You'll be the organizer and get a code to share with friends.")}</p>` : ""}
     ${ios && !navigator.standalone ? `<p class="banner">${t("On iPhone, tap Share, then Add to Home Screen. Open the app from there before you sign in.")}</p>` : ""}
     <form novalidate>
+      ${fresh ? `<label class="face-pick"><span class="face" style="--d:84px" data-initial="+">${faceDraft ? `<img src="${faceDraft.url}" alt="">` : ""}</span><span><b>${t(faceDraft ? "Change photo" : "Add your photo")}</b><small>${t("Optional. Everyone in your challenge can see it, next to your name.")}</small></span><input type="file" accept="image/*" id="facefile"></label>` : ""}
       ${start ? `<label>${t("Month")}<select name="month">${months.join("")}</select></label>` : ""}
       ${join || askCode ? `<label>${t("Invite code")}<input name="code" value="${esc(invite)}" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>` : ""}
       <label>${t("Name / username")}${fresh ? `<small>${t("Other players see this. Use a nickname if you'd rather stay anonymous.")}</small>` : ""}<input name="name" maxlength="20" autocomplete="username" autocapitalize="words" spellcheck="false" required></label>
@@ -227,6 +312,19 @@ function gate(mode, message = "", askCode = false) {
   const form = $("form", app);
   for (const [k, v] of Object.entries(kept)) if (form.elements[k]) form.elements[k].value = v;
   wireLang(app, () => gate(mode, "", askCode));
+  if (fresh) $("#facefile").onchange = async e => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    $(".error", form).textContent = "";
+    try {
+      const blob = await cropFace(file);
+      if (!blob || !form.isConnected) return;
+      if (faceDraft) URL.revokeObjectURL(faceDraft.url);
+      faceDraft = { blob, url: URL.createObjectURL(blob) };
+      $(".face-pick .face", form).innerHTML = `<img src="${faceDraft.url}" alt="">`; $(".face-pick b", form).textContent = t("Change photo");
+    } catch (err) { $(".error", form).textContent = err.message; }
+  };
   $("#peek").onclick = e => {
     const input = form.elements.pin, show = input.type === "password";
     input.type = show ? "text" : "password";
@@ -240,6 +338,10 @@ function gate(mode, message = "", askCode = false) {
     try { result = await call(join ? "join_challenge" : start ? "create_challenge" : "sign_in", args); }
     catch (e) { if (e.code === "which" && !askCode) return gate(mode, e.message, true); throw e; }
     invite = ""; store.set(result.token); shown = 0; accept(result.board);
+    if (fresh && faceDraft) {
+      const draft = faceDraft; faceDraft = null;
+      saveFace(draft.blob).catch(() => toast(t("Your photo wasn't saved. Tap your name to add it again."))).finally(() => URL.revokeObjectURL(draft.url));
+    }
     history.replaceState(null, "", location.pathname + location.search);
     home(); scrollTo(0, 0);
     welcome(true, start);
@@ -324,11 +426,11 @@ function home() {
     ${before ? `<p class="banner">${t("You can practice now. Scoring starts on {day}, when everyone goes back to zero.", { day: niceDay(c.start) })}</p>` : ""}
   </div>
   <section class="band white"><h2>${t("Today's race")}</h2><ol class="race">${race.map(p => `
-    <li class="${p.id === me.id ? "me" : ""}"><div class="top"><span class="name">${esc(p.name)}${p.id === me.id ? " " + t("(you)") : ""}</span><b>${p.t < c.goal && p.rests.includes(p.today) ? `<small>${t("Rest day")}</small> ` : ""}${num(p.t)}${p.t >= c.goal ? check() : ""}</b></div>
+    <li class="${p.id === me.id ? "me" : ""}"><div class="top">${who(p, 40, p.id === me.id ? " " + t("(you)") : "")}<b>${p.t < c.goal && p.rests.includes(p.today) ? `<small>${t("Rest day")}</small> ` : ""}${num(p.t)}${p.t >= c.goal ? check() : ""}</b></div>
     <div class="bar${p.t < c.goal && p.rests.includes(p.today) ? " resting" : ""}" aria-hidden="true">${bar(p.sets, c.goal)}</div></li>`).join("")}</ol></section>`}
   <section class="band lime"><h2>${t("{month} standings", { month: monthName(c.start) })}</h2>
     <table><thead><tr><th><span aria-label="${t("Rank")}"></span></th>${["Player", "Days", "Streak", "Missed"].map(h => `<th>${t(h)}</th>`).join("")}</tr></thead><tbody>${order.map(p => {
-      return `<tr class="${p.id === me.id ? "me " : ""}${p.rank === 1 && p.done ? "lead" : ""}"><td>${p.rank}</td><th scope="row">${esc(p.name)}</th><td>${p.done}</td><td>${p.streak}</td><td>${p.missed}</td></tr>`; }).join("")}</tbody></table>
+      return `<tr class="${p.id === me.id ? "me " : ""}${p.rank === 1 && p.done ? "lead" : ""}"><td>${p.rank}</td><th scope="row">${who(p, 32)}</th><td>${p.done}</td><td>${p.streak}</td><td>${p.missed}</td></tr>`; }).join("")}</tbody></table>
     <p class="quiet" style="margin-top:10px">${t("Most completed days wins, and rest days count. If it's a tie at the end, extra push-ups decide.")}</p></section>
   <section class="band dark"><h2>${t("The month")}</h2><div class="months">
     <div class="scale" style="--n:${length}" aria-hidden="true">${[1, 8, 15, 22, 29].filter(d => d <= length).map(d => `<span style="grid-column:${d}">${d}</span>`).join("")}</div>
@@ -383,7 +485,7 @@ function month(p, c, length) {
     const kind = reps >= c.goal ? "full" : p.rests.includes(iso) ? "rested" : d < now ? "miss" : "";
     return `<i class="${kind}${d === now ? " now" : ""}" style="--p:${Math.min(100, reps / c.goal * 100)}%"></i>`;
   }).join("");
-  return `<div class="${p.id === board.me ? "me" : ""}"><span class="name">${esc(p.name)}</span><div class="squares" style="--n:${length}" role="img" aria-label="${t("Days done: {done}, missed: {missed}, rest days: {rests}", { ...p, rests: p.rests.length })}">${cells}</div></div>`;
+  return `<div class="${p.id === board.me ? "me" : ""}">${who(p, 26)}<div class="squares" style="--n:${length}" role="img" aria-label="${t("Days done: {done}, missed: {missed}, rest days: {rests}", { ...p, rests: p.rests.length })}">${cells}</div></div>`;
 }
 
 function finish(order, me) {
@@ -395,7 +497,7 @@ function finish(order, me) {
   const inPot = board.players.filter(p => p.pot), takers = inPot.filter(p => p.pot_rank === 1).map(p => p.name);
   if (board.final && inPot.length > 1) notes.push(`<b>${t(takers.length > 1 ? "{name} split the {n} zł pot." : "{name} wins the {n} zł pot.", { name: esc(takers.join(t(" and "))), n: num(inPot.length * board.challenge.stake) })}</b>`);
   notes.push(t("Your days done: {days}. Your extra push-ups: {extra}.", { days: me.done, extra: num(board.my_extra) }));
-  return `<div class="winner"><h1>${title}</h1>${notes.map(n => `<p>${n}</p>`).join("")}</div>`;
+  return `<div class="winner">${board.final ? `<div class="faces">${order.filter(p => p.rank === 1).slice(0, 4).map(p => face(p, 110)).join("")}</div>` : ""}<h1>${title}</h1>${notes.map(n => `<p>${n}</p>`).join("")}</div>`;
 }
 
 // ---------- Logging ----------
@@ -754,17 +856,19 @@ function openMenu() {
   open(me.name, `
     ${me.organizer ? `<button class="solid" id="manage">${t("Manage challenge")}</button>` : ""}
     <h3>${t("Your account")}</h3>
-    <ul class="people"><li><button id="myname"><b>${t("Change your name")}</b><span>${esc(me.name)}</span></button></li>
+    <ul class="people"><li><button id="myphoto">${face(me, 44)}<b>${t("Your photo")}</b><span>${t(me.face ? "Change or remove it" : "Add one, so friends see your face")}</span></button></li>
+      <li><button id="myname"><b>${t("Change your name")}</b><span>${esc(me.name)}</span></button></li>
       <li><button id="mypassword"><b>${t("Change your password")}</b><span>${t("You'll need your current one.")}</span></button></li></ul>
     <h3>${t("Language")}</h3>${langSwitch()}
     <p class="quiet" style="margin-top:20px">${t("Your day ends at midnight, {tz} time.", { tz: esc(me.tz.replace(/_/g, " ")) })}</p>
     <p style="margin-top:14px"><button class="link danger" id="out">${t("Sign out")}</button></p>`);
   wireLang(sheet, () => { home(); openMenu(); });
   if ($("#manage", sheet)) $("#manage", sheet).onclick = openAdmin;
+  $("#myphoto").onclick = () => openMyPhoto();
   $("#myname").onclick = openMyName;
   $("#mypassword").onclick = openMyPassword;
   $("#out").onclick = async () => {
-    const token = store.get(); store.set(null); board = null; reminders = null; photos = photosFor = null; version++; shown = 0; sheet.close(); landing(); scrollTo(0, 0);
+    const token = store.get(); store.set(null); board = null; reminders = null; photos = photosFor = null; dropFaces(); version++; shown = 0; sheet.close(); landing(); scrollTo(0, 0);
     try {   // this phone shouldn't be reminded any more
       const sub = await phonePush();
       if (sub) { await sub.unsubscribe(); await call("set_reminders", { p_token: token, p_endpoint: sub.endpoint, p_p256dh: "", p_auth: "", p_morning: false, p_evening: false }); }
@@ -821,7 +925,7 @@ function openAdmin() {
       const notes = [t("Days: {done}, missed: {missed}, rest: {rests}", { ...p, rests: p.rests.length })];
       if (p.organizer) notes.unshift(t("Organizer"));
       if (p.pot) notes.push(t(p.paid ? "Pot: paid" : "Pot: not paid yet"));
-      return `<li><button data-player="${p.id}"><b>${esc(p.name)}</b><span>${notes.join(" | ")}</span></button></li>`; }).join("")}</ul>
+      return `<li><button data-player="${p.id}">${face(p, 44)}<b>${esc(p.name)}</b><span>${notes.join(" | ")}</span></button></li>`; }).join("")}</ul>
     ${inPot.length ? `<p class="quiet">${t("Paid into the pot: {n} of {all}", { n: inPot.filter(p => p.paid).length, all: inPot.length })}</p>` : ""}
     <h3>${t("Invite friends")}</h3><p>${t("Share the app link and this code:")}</p><p class="code">${esc(c.invite_code)}</p>
     <button class="solid" id="share">${t("Share invite")}</button>
@@ -850,6 +954,7 @@ function openPlayer(id) {
       <p class="error" role="alert"></p><button class="solid">${t("Save total")}</button></form>` : `<p class="quiet">${t("Available once the challenge starts.")}</p>`}
     <h3>${t("Change the name")}</h3><form id="rename" novalidate><label>${t("Name / username")}<small>${t("This is also the name used to sign in.")}</small><input name="name" maxlength="20" value="${esc(p.name)}" autocomplete="off"></label>
       <p class="error" role="alert"></p><button class="solid">${t("Save name")}</button></form>
+    ${p.face && !self ? `<h3>${t("Profile photo")}</h3><p>${face(p, 84)}</p><button class="link danger" id="dropface">${t("Remove photo")}</button>` : ""}
     <h3>${t(self ? "Change your password" : "Reset the password")}</h3><form id="pin" novalidate><label>${t("New password")}${self ? "" : `<small>${t("This signs them out everywhere. Send them the new password yourself.")}</small>`}<input name="pin" maxlength="72" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"></label>
       <p class="error" role="alert"></p><button class="solid">${t("Save password")}</button></form>
     ${self ? "" : `<h3>${t("Make organizer")}</h3><p class="quiet">${t("Hands these controls to {name}. You stay in as a player.", { name: esc(p.name) })}</p>
@@ -875,6 +980,9 @@ function openPlayer(id) {
   }
   onSubmit($("#rename"), v => manage("organizer_update_player", { p_player: id, p_name: v.name }, t("Name saved"), again));
   onSubmit($("#pin"), v => manage("organizer_reset_pin", { p_player: id, p_pin: v.pin }, t("Password saved for {name}", { name: p.name }), again));
+  onTap("#dropface", async () => {
+    if (confirm(t("Remove the photo of {name}?", { name: p.name }))) await manage("organizer_remove_face", { p_player: id }, t("Photo removed"), again);
+  });
   onTap("#handover", async () => {
     if (confirm(t("Make {name} the organizer? Only they can give it back.", { name: p.name }))) await manage("organizer_hand_over", { p_player: id }, t("{name} is now the organizer", { name: p.name }));
   });

@@ -127,9 +127,29 @@ dialog #send{margin-bottom:14px}
 .banner b{display:block;margin-top:4px;font-weight:600;color:var(--lime)}
 
 .race{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:18px}
-.race .top{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.race .top{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .name{overflow-wrap:anywhere;min-width:0;font-size:18px}
 .me .name{font-weight:700}
+.who{display:flex;align-items:center;gap:10px;min-width:0}
+.face{display:inline-grid;place-items:center;flex:none;width:var(--d,36px);height:var(--d,36px);border-radius:50%;overflow:hidden;background:#5a5a5a;color:#fff;font-size:calc(var(--d,36px)*.46);line-height:1;font-weight:700}
+.face::before{content:attr(data-initial);grid-area:1/1}
+.face img{grid-area:1/1;z-index:1;display:block;width:100%;height:100%;object-fit:cover}
+.my-face{text-align:center;margin:16px 0 10px}
+.my-face+.quiet{text-align:center}
+.faces{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:20px}
+.faces .face{border:4px solid var(--lime)}
+.face-pick{display:flex;align-items:center;gap:16px;position:relative;cursor:pointer}
+.face-pick .face{border:3px dashed var(--lime);background:var(--mat);color:var(--lime)}
+.face-pick .face:has(img){border-style:solid}
+.face-pick b{display:block;font-weight:700;text-decoration:underline;text-decoration-color:var(--lime);text-decoration-thickness:3px;text-underline-offset:5px}
+.face-pick small{display:block;margin-top:7px}
+.face-pick input,.pick input{position:absolute;inset:0;width:100%;height:100%;min-height:0;opacity:0;cursor:pointer}
+.pick{position:relative;cursor:pointer}
+.face-pick:focus-within,.pick:focus-within{outline:3px solid #fff;outline-offset:3px}
+.crop{display:block;width:min(100%,320px,46dvh);aspect-ratio:1;margin:18px auto;border-radius:50%;touch-action:none;cursor:grab;outline-offset:4px}
+#zoom{min-height:44px;padding:0;border:0;background:none;accent-color:var(--lime)}
+.people button:has(.face){grid-template-columns:auto 1fr;column-gap:14px}
+.people .face{grid-row:1/3;align-self:center;color:#fff;font-size:20px}
 .race b{font-size:30px;line-height:1;font-weight:800;font-style:italic;white-space:nowrap}
 .race b svg{width:20px;height:20px;vertical-align:0;margin-left:6px;color:var(--lime)}
 .bar{display:flex;gap:3px;height:24px;margin:6px 5px 0;background:var(--mat);overflow:hidden;transform:skewX(-20deg)}
@@ -146,6 +166,7 @@ thead th{font-size:14px;font-weight:400;color:var(--soft);border-bottom:3px soli
 th:first-child,td:first-child{width:32px;text-align:left;padding-left:8px}
 th:last-child,td:last-child{padding-right:8px}
 th:nth-child(2){text-align:left;padding-left:0}
+thead th:nth-child(n+3){padding-left:14px}
 tbody th{font-weight:400;font-size:18px;overflow-wrap:anywhere}
 tbody tr.me th{font-weight:700}
 td:nth-child(3){font-weight:800;font-style:italic;font-size:26px;line-height:1}
@@ -278,5 +299,5 @@ dialog form{margin-top:14px}
 .danger{color:var(--alert)}
 #toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 40px);background:#fff;color:#191919;padding:12px 16px;font-weight:600;z-index:5;box-shadow:0 6px 20px rgb(0 0 0/.5)}
 #toast:empty{display:none}
-@media (max-width:350px){.organize{width:calc(100% + 28px);margin:0 -14px;padding:8px 14px;font-size:15px}#app{padding-left:14px;padding-right:14px}.scene,.band{margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}header{gap:8px;margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}header p{font-size:17px}.plate{font-size:22px}.plate.sx{font-size:16px}h2{font-size:29px}table{font-size:15px}thead th{font-size:12.500px;white-space:nowrap}th,td{padding-left:4px}th:first-child,td:first-child{width:22px;padding-left:5px}th:last-child,td:last-child{padding-right:5px}}
+@media (max-width:350px){.organize{width:calc(100% + 28px);margin:0 -14px;padding:8px 14px;font-size:15px}#app{padding-left:14px;padding-right:14px}.scene,.band{margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}header{gap:8px;margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}header p{font-size:17px}.plate{font-size:22px}.plate.sx{font-size:16px}thead th:nth-child(n+3){padding-left:9px}h2{font-size:29px}table{font-size:15px}thead th{font-size:12.500px;white-space:nowrap}th,td{padding-left:4px}th:first-child,td:first-child{width:22px;padding-left:5px}th:last-child,td:last-child{padding-right:5px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

@@ -70,6 +70,14 @@ alter table private.players   enable row level security;
 alter table private.sessions  enable row level security;
 alter table private.sets      enable row level security;
 
+-- Profile photos: see 'Profile photos' below.
+create table if not exists private.faces (
+  player_id uuid primary key references private.players on delete cascade,
+  image bytea not null,
+  version text not null
+);
+alter table private.faces enable row level security;
+
 -- Invite code: 8 characters, without look-alikes such as 0/O and 1/I.
 create or replace function private.new_code() returns text
 language sql volatile as $$
@@ -162,7 +170,7 @@ language sql stable as $$
        'pot_open', private.today_for(p_me.tz) < start_date,
        'invite_code', invite_code) from c),
     'players', (select json_agg(json_build_object(
-       'id', p.id, 'name', p.name, 'tz', case when p.id = p_me.id then p.tz end, 'organizer', p.is_organizer, 'today', p.today,
+       'id', p.id, 'name', p.name, 'face', (select f.version from private.faces f where f.player_id = p.id), 'tz', case when p.id = p_me.id then p.tz end, 'organizer', p.is_organizer, 'today', p.today,
        'sets', coalesce((select json_agg(json_build_object('id', s.id, 'reps',
                   case when p.id = p_me.id then s.reps else least(s.reps, c.goal - s.before) end)
                   order by s.created_at, s.id)
@@ -385,6 +393,50 @@ begin
   update private.players set pin_hash = extensions.crypt(p_new, extensions.gen_salt('bf', 10)), failed = 0, locked_until = null
    where id = v_me.id;
   delete from private.sessions where player_id = v_me.id and token_hash <> private.hash_token(p_token);
+  return private.board(v_me);
+end $$;
+
+-- ---------- Profile photos ----------
+-- Small square JPEGs, seen only by players in the same challenge. The home screen data carries
+-- just a version, so the app downloads a photo once and again only when it changes.
+
+create or replace function public.set_face(p_token text, p_image text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token); v_image bytea;
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if p_image is null then
+    delete from private.faces where player_id = v_me.id;
+    return private.board(v_me);
+  end if;
+  begin v_image := decode(case when length(p_image) <= 140000 then p_image end, 'base64');
+  exception when others then v_image := null; end;
+  if v_image is null or substr(v_image, 1, 3) <> '\xffd8ff'::bytea then  -- JPEG only, up to about 100 KB
+    return private.err('face', 'That photo couldn''t be saved. Try another one.'); end if;
+  insert into private.faces (player_id, image, version) values (v_me.id, v_image, left(md5(v_image), 10))
+  on conflict (player_id) do update set image = excluded.image, version = excluded.version;
+  return private.board(v_me);
+end $$;
+
+create or replace function public.get_faces(p_token text, p_players uuid[]) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token);
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  return json_build_object('faces', (select coalesce(json_agg(json_build_object('id', f.player_id, 'version', f.version,
+      'image', translate(encode(f.image, 'base64'), E'\n', ''))), '[]'::json)
+    from private.faces f join private.players p on p.id = f.player_id
+    where p.challenge_id = v_me.challenge_id and p.id = any(p_players)));
+end $$;
+
+create or replace function public.organizer_remove_face(p_token text, p_player uuid) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token);
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
+  delete from private.faces f using private.players p
+   where f.player_id = p_player and p.id = f.player_id and p.challenge_id = v_me.challenge_id;
   return private.board(v_me);
 end $$;
 
@@ -661,7 +713,8 @@ begin
     where n.nspname = 'public' and p.proname in ('join_challenge','create_challenge','sign_in','sign_out','get_board','log_set',
       'undo_set','set_pot','set_rest','organizer_set_day','organizer_reset_pin','organizer_remove_player',
       'organizer_update_player','organizer_hand_over','organizer_new_code','organizer_remove_from_pot',
-      'get_reminders','set_reminders','change_name','change_password')
+      'get_reminders','set_reminders','change_name','change_password',
+      'set_face','get_faces','organizer_remove_face')
   loop
     execute format('revoke all on function %s from public', f);
     execute format('grant execute on function %s to anon', f);

@@ -51,6 +51,9 @@ Players can turn on phone notifications on the tracking page: at 6 a.m. every da
 - To set it up on a new project: deploy that folder as an Edge Function named `send-reminders` with "Verify JWT" off (it checks its own secret), then run `update private.push_config set sender_url = 'https://YOUR-PROJECT.supabase.co/functions/v1/send-reminders';`
 - The keys are made automatically and stay in the database. Never copy them into this repository.
 
+## Profile photos
+A player can add a photo when signing up, or later by tapping their name. The app cuts it to a small square and removes hidden details such as the location. Photos are stored in the database (`private.faces`) and shown only to players in the same challenge. The organizer can remove someone's photo. Don't confuse them with the before and after photos, which never leave the phone.
+
 ## Changing a name or password
 Players tap their name at the top of the tracking page. A new name must be free in that challenge, and is used to sign in from then on. A new password needs the current one and signs the player out on other phones. Wrong tries count towards the same 15-minute lock as signing in.
 
