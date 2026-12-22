@@ -55,7 +55,7 @@ section{margin-top:44px}
 .band+.band{margin-top:0}
 .dark{background:var(--ink)}
 .white{color-scheme:light;background:#fff;--text:#191919;--soft:#555;--line:#d6d6d6;color:var(--text)}
-.lime{background:var(--lime);--text:#191919;--soft:#191919;color:var(--text)}
+.lime{background:var(--lime);--text:#191919;--soft:#191919;--line:rgb(0 0 0/.25);color:var(--text)}
 .day{text-align:center}
 .ring{position:relative;width:min(282px,76vw);margin:14px auto 4px}
 .ring svg{display:block;width:100%;filter:drop-shadow(0 8px 12px rgb(0 0 0/.45))}
@@ -133,6 +133,11 @@ dialog #send{margin-bottom:14px}
 .race b{font-size:30px;line-height:1;font-weight:800;font-style:italic;white-space:nowrap}
 .race b svg{width:20px;height:20px;vertical-align:0;margin-left:6px;color:var(--lime)}
 .bar{display:flex;gap:3px;height:24px;margin:6px 5px 0;background:var(--mat);overflow:hidden;transform:skewX(-20deg)}
+.white .bar{height:28px;padding:3px;background:#191919}
+.white .bar.resting{background:var(--rest)}
+.white .race b svg{color:#191919}
+.white .race b small{color:#00689b}
+.foot{margin-top:26px}
 .bar i{background:var(--c);flex:none}
 
 table{width:100%;border-collapse:collapse;margin-top:12px}
@@ -144,7 +149,7 @@ th:nth-child(2){text-align:left;padding-left:0}
 tbody th{font-weight:400;font-size:18px;overflow-wrap:anywhere}
 tbody tr.me th{font-weight:700}
 td:nth-child(3){font-weight:800;font-style:italic;font-size:26px;line-height:1}
-.lead{background:var(--lime);color:#191919}
+.lead{background:#191919;color:var(--lime)}
 
 .months{margin-top:16px;display:grid;gap:15px}
 .squares{display:grid;grid-template-columns:repeat(var(--n,31),1fr);gap:2px;margin-top:4px}
