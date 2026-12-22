@@ -575,7 +575,10 @@ async function setReminders(morning, evening) {
       await navigator.serviceWorker.register("sw.js");
       const ready = await navigator.serviceWorker.ready;
       const key = Uint8Array.from(atob(reminders.key.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
-      sub = made = await ready.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      const subscribe = () => ready.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      // Sometimes the browser's own notification service is just slow to answer, so try twice.
+      try { sub = made = await subscribe(); }
+      catch { await new Promise(r => setTimeout(r, 1500)); try { sub = made = await subscribe(); } catch { throw { code: "service" }; } }
     }
     if (sub) {
       const { endpoint, keys } = sub.toJSON();
@@ -585,7 +588,8 @@ async function setReminders(morning, evening) {
     toast(t(!morning && !evening ? "Reminders are off" : first ? "Reminders are on. A test notification is on its way." : "Reminders saved"));
   } catch (e) {
     made?.unsubscribe().catch(() => {});
-    handle(e.code ? e : { message: t("This phone couldn't turn on reminders. Try again.") });
+    if (e.code === "service") remindersHelp("service");
+    else handle(typeof e.code === "string" ? e : { message: t("This phone couldn't turn on reminders. Try again.") });   // browser errors have number codes
   } finally { reminding = false; if (board) home(); }
 }
 
@@ -690,6 +694,10 @@ function askReminders(signedIn) {
 
 function remindersHelp(blocked) {
   const steps = list => `<ol class="steps">${list.map(x => `<li>${t(x)}</li>`).join("")}</ol>`;
+  if (blocked === "service") return open(t("Turn on reminders"), `<p>${t("Your browser couldn't reach the service that delivers its notifications. Try this:")}</p>
+    ${steps(navigator.brave ? ["In Brave's settings, open Privacy and security.", "Turn on Use Google services for push messaging.", "Close Brave fully, open it again and turn on reminders."]
+      : ["Turn off any VPN or ad blocker, and leave private browsing.", "Close the browser fully, open it again and turn on reminders.", "Still not working? Use the app in Chrome instead, or on another network."])}
+    <p class="quiet">${t("Everything else in the app works without reminders.")}</p>`);
   open(t("Turn on reminders"), blocked
     ? `<p>${t("Notifications are blocked for this app. Allow them in your phone's settings, then come back and try again.")}</p>`
     : ios && !navigator.standalone
