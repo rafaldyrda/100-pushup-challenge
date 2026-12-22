@@ -133,39 +133,39 @@ function landing() {
     [20, "after work"], [20, "before dinner"], [20, "before bed"]
   ];
   const gains = [
-    ["Look better", "Give your chest, shoulders and arms daily work and they start to show it. You stand taller, too."],
-    ["Feel better", "More energy, a clearer head, and the quiet pride of having your 100 done. Across 33 clinical trials, strength training even eased symptoms of depression."],
-    ["Get stronger", "Push-ups work your chest, shoulders, arms and core at the same time. All you need is a floor."],
-    ["Look after your heart", "Researchers followed 1,104 firefighters for 10 years. Men who could do more than 40 push-ups had far fewer heart problems than men who managed fewer than 10."],
-    ["Stack the odds of a longer life", "Regular strength exercise is linked to a 10 to 17% lower risk of early death, heart disease and diabetes."],
-    ["Build a habit that sticks", "In a London study, a new habit took 66 days on average to feel automatic. One month gets you nearly halfway, and a single missed day didn't set people back."],
-    ["Prove it to yourself", "Keep one promise to yourself for a whole month, and the next one gets easier to believe."]
+    ["You will look better", "Work your chest, shoulders and arms every day and they start to show it. You stand taller, too."],
+    ["You will feel better", "More energy, a clearer head, and the pride of having your 100 done while others are still talking about it. Across 33 clinical trials, strength training even eased symptoms of depression."],
+    ["You will get stronger", "Push-ups hit your chest, shoulders, arms and core at the same time. All you need is a floor, and you have one."],
+    ["You will take care of your heart", "Researchers followed 1,104 firefighters for 10 years. Men who could do more than 40 push-ups had far fewer heart problems than men who managed fewer than 10. How many can you do?"],
+    ["You will stack the odds of a longer life", "Regular strength exercise is linked to a 10 to 17% lower risk of early death, heart disease and diabetes."],
+    ["You will build a habit that sticks", "In a London study, a new habit took 66 days on average to feel automatic. One month gets you nearly halfway, and a single missed day didn't set people back."],
+    ["You will prove you can do it", "Keep one promise to yourself for a whole month. Then try telling yourself you can't."]
   ];
   const doubts = [
-    ["I can't do 10 in a row.", "Then do sets of 3 or 5. You can start on your knees or with your hands on a bench. Just agree with your group on what counts."],
-    ["Isn't 100 a day a lot?", "It's real work, and that's the point. Spread it out. If your muscles are wrecked, take one of your 3 rest days. Missing a day doesn't knock you out either."],
-    ["I don't have time.", "You don't need an hour. You need a few short sets, in the gaps you already have."],
-    ["What if I fall behind?", "You keep playing. Someone who comes back after a bad day beats someone who quits."],
-    ["What does it cost?", "Nothing. The money pot is optional, and most of the fun is beating your friends."],
-    ["Can't people just lie?", "They can. But they'd be lying to their friends, every day, for a month."]
+    ["I can't do 10 in a row.", "Then do 3. Rest. Do 3 more. Start on your knees or with your hands on a bench if you have to. Just agree with your group on what counts."],
+    ["Isn't 100 a day a lot?", "Yes. That's why it's called a challenge. Spread it out. If your muscles are wrecked, take one of your 3 rest days. Missing a day doesn't knock you out either."],
+    ["I don't have time.", "You have time to scroll your phone, so you have time for 10 push-ups. A few short sets a day is all it takes."],
+    ["What if I fall behind?", "Then get back up. Someone who comes back after a bad day beats someone who quits."],
+    ["What does it cost?", "Nothing. The app is free and the money pot is optional. So money isn't your excuse either."],
+    ["Can't people just lie?", "They can. But they'd have to lie to their friends' faces, every day, for a month. Would you?"]
   ];
-  const buttons = `<div class="cta"><a class="solid" href="#join">${t("Yes, I'm in")}</a><a class="outline" href="#start">${t("Start one with my friends")}</a><p class="quiet">${t("Free. No app store. Takes about a minute.")}</p></div>`;
+  const buttons = `<div class="cta"><a class="solid" href="#join">${t("Join my friend's challenge")}</a><a class="outline" href="#start">${t("Start a new challenge")}</a><p class="quiet">${t("Free. No app store. Takes about a minute.")}</p></div>`;
 
   app.innerHTML = `<div class="gate sales"><div class="scene">${GYM}
       <div class="top"><a class="link" href="#signin">${t("Sign in")}</a>${langSwitch()}</div>${brand()}${Athlete.svg}</div>
     <h2 class="headline">${t("Do {total} push-ups in one month.", { total }).replace("push-ups", '<span class="nb">push-ups</span>')} <em>${t("No gym. No gear. No excuses.")}</em></h2>
-    <p class="lead-in">${t("100 a day, in small sets, with your friends watching the scoreboard. That last part is why you'll actually do it.")}</p>
-    ${invite ? `<p class="banner">${t("A friend invited you. Your code is already filled in, so just tap Yes, I'm in.")}</p>` : ""}
+    <p class="lead-in">${t("100 a day, in small sets, with your friends watching. Can you do it, or do you just say you can?")}</p>
+    ${invite ? `<p class="banner">${t("A friend challenged you. Your code is already filled in, so tap Join my friend's challenge.")}</p>` : ""}
     ${days ? `<p class="countdown"><strong>${days}</strong><span>${t(days === 1 ? "day until the next challenge starts" : "days until the next challenge starts")}<br><b>${esc(start.toLocaleDateString(lang, { day: "numeric", month: "long" }))}</b></span></p>` : ""}
     ${buttons}
 
-    <section class="band white"><h2>${t("You don't need another plan. You need someone to notice.")}</h2>
-      <div class="story"><p>${t("You already know push-ups work. Knowing was never the problem.")}</p>
-      <p>${t("The problem is day 9. It's cold, you're tired, and nobody will know if you skip. So you skip. Then you skip again.")}</p>
-      <p>${t("This challenge fixes exactly that. Your friends see your bar, and you see theirs. An empty bar at 10 pm is very hard to ignore.")}</p></div></section>
+    <section class="band white"><h2>${t("You don't need another plan. You need a challenge and accountability so you don't look like a loser in front of your friends.")}</h2>
+      <div class="story"><p>${t("You already know push-ups work. So why aren't you doing them?")}</p>
+      <p>${t("Because nobody checks. Day 9 comes. It's cold, you're tired, and nobody will know if you skip. So you skip. Then you quit.")}</p>
+      <p>${t("Not this time. Your friends see your bar every single day. Leave it empty at 10 pm and everyone knows who didn't show up.")}</p></div></section>
 
-    <section><h2>${t("100 sounds like a lot. Until you split it up.")}</h2>
-      <ul class="split">${day.map(([n, when]) => `<li><b>${n}</b><span style="--w:${n * 5}%">${t(when)}</span></li>`).join("")}<li class="sum"><b>100</b><span>${t("Done. No gym needed.")}</span></li></ul></section>
+    <section><h2>${t("100 sounds like a lot? Split it up and stop making excuses.")}</h2>
+      <ul class="split">${day.map(([n, when]) => `<li><b>${n}</b><span style="--w:${n * 5}%">${t(when)}</span></li>`).join("")}<li class="sum"><b>100</b><span>${t("Done. No excuses left.")}</span></li></ul></section>
 
     <section class="band white"><h2>${t("What you get out of it")}</h2>
       <dl class="rules">${gains.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>
@@ -174,19 +174,19 @@ function landing() {
 
     <section><h2>${t("How it works")}</h2>${rulesList()}${buttons}</section>
 
-    <section class="band lime"><h2>${t("Put your money where your push-ups are")}</h2>
-      <p class="pot-pitch">${t("There's an optional money pot: 100 zł each, or the same value in dollars. The best player in the pot takes it all.")}</p>
-      <p class="quiet">${t("You can join it until the challenge starts, and joining is final. The app only keeps track. You pay and settle up between yourselves.")}</p></section>
+    <section class="band lime"><h2>${t("Want to show others you can do it? Then put your money where your mouth is!")}</h2>
+      <p class="pot-pitch">${t("Talk is cheap. Put 100 zł on it, or the same value in dollars. The best player in the pot takes it all.")}</p>
+      <p class="quiet">${t("The pot is optional. But once you're in, there's no backing out, and it closes when the challenge starts. The app only keeps track. You pay and settle up between yourselves.")}</p></section>
 
-    <section class="band white"><h2>${t("Yes, but...")}</h2>
+    <section class="band white"><h2>${t("Go on, what's your excuse?")}</h2>
       <div class="doubts">${doubts.map(([q, a]) => `<details><summary>${t(q)}</summary><p>${t(a)}</p></details>`).join("")}</div></section>
 
-    <section class="close"><h2>${t("A month from now, you'll wish you had started.")}</h2>
-      <p class="lead-in">${t("The month will pass either way. You can finish it with {total} push-ups behind you, or with the same promise you made last year.", { total })}</p>
+    <section class="close"><h2>${t("A month from now, you'll have results or excuses. Pick one.")}</h2>
+      <p class="lead-in">${t("The month will pass either way. Finish it with {total} push-ups behind you, or with the same broken promise as last year.", { total })}</p>
       ${buttons}
-      <p class="ps"><b>${t("P.S.")}</b> ${t("Ten push-ups take less than a minute. Do ten right now, then tap Yes, I'm in. You've already started.")}</p>
+      <p class="ps"><b>${t("P.S.")}</b> ${t("Still reading? Ten push-ups take less than a minute. Drop and do ten right now, then come back and tap the button.")}</p>
       <p class="quiet">${t("New to exercise, pregnant, or living with a heart, shoulder or wrist problem? Check with your doctor first. Stop if you feel chest pain, dizziness or sharp pain.")}</p></section>
-    <div class="stick" hidden><a class="solid" href="#join">${t("Yes, I'm in")}</a></div></div>`;
+    <div class="stick" hidden><a class="solid" href="#join">${t("Join my friend's challenge")}</a></div></div>`;
   Athlete.show(true);
   wireLang(app, landing);
 
