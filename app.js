@@ -46,7 +46,7 @@ function accept(b) {
 }
 
 function handle(err) {
-  if (err.code === "session") { store.set(null); board = null; version++; if (sheet.open) sheet.close(); history.replaceState(null, "", "#signin"); gate("in", err.message); }
+  if (err.code === "session") { store.set(null); board = null; version++; locked = false; if (sheet.open) sheet.close(); history.replaceState(null, "", "#signin"); gate("in", err.message); }
   else toast(err.message || t("Something went wrong. Try again."));
 }
 
@@ -114,10 +114,10 @@ const RULES = [
   ["3 rest days a month", "In real muscle pain? Tap Rest day. It counts as a completed day, just like doing 100, and shows in its own color."],
   ["Missed a day? Keep going", "The day shows as missed and your streak restarts, but you stay in."],
   ["Extras stay private", "100 is all you need. Nobody sees how many more you did. They only break a tie at the end."],
-  ["Most days wins", "Whoever has the most completed days that month wins the challenge. Rest days count."],
-  ["The 100 zł pot closes at the start", "It's optional. You can join any time before the challenge starts, so for January that's until the end of December 31. Joining is final."]
+  ["Most days wins", "Whoever has the most completed days that month wins the challenge. Rest days count."]
 ];
-const rulesList = () => `<dl class="rules dark">${RULES.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>`;
+const POT_RULE = ["The 100 zł pot is a one-time offer", "It's optional, and you're asked once, right after you sign up. Join then or not at all. Joining is final."];
+const rulesList = (rules = RULES) => `<dl class="rules dark">${rules.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>`;
 
 function landing() {
   // The next challenge anyone can still start: the 1st of the coming month.
@@ -150,7 +150,7 @@ function landing() {
     ["Isn't 100 a day a lot?", "Yes. That's why it's called a challenge. Spread it out. If your muscles are wrecked, take one of your 3 rest days. Missing a day doesn't knock you out either."],
     ["I don't have time.", "You have time to scroll your phone, so you have time for 10 push-ups. A few short sets a day is all it takes."],
     ["What if I fall behind?", "Then get back up. Someone who comes back after a bad day beats someone who quits."],
-    ["What does it cost?", "Nothing. The app is free and the money pot is optional. So money isn't your excuse either."],
+    ["What does it cost?", "Nothing. The app is free. So money isn't your excuse either."],
     ["Can't people just lie?", "They can. But they'd have to lie to their friends' faces, every day, for a month. Would you?"]
   ];
   const buttons = `<div class="cta"><a class="solid" href="#join">${t("Join my friend's challenge")}</a><a class="outline" href="#start">${t("Start a new challenge")}</a><p class="quiet">${t("Free. No app store. Takes about a minute.")}</p></div>`;
@@ -177,10 +177,6 @@ function landing() {
       <p class="proof">${t("Sources:")} ${link("https://pmc.ncbi.nlm.nih.gov/articles/PMC6484614", "JAMA Network Open 2019")}, ${link("https://pubmed.ncbi.nlm.nih.gov/35228201/", "British Journal of Sports Medicine 2022")}, ${link("https://pubmed.ncbi.nlm.nih.gov/29800984/", "JAMA Psychiatry 2018")}, ${link("https://www.ucl.ac.uk/news/2009/aug/how-long-does-it-take-form-habit", "UCL 2009")}, ${link("https://pmc.ncbi.nlm.nih.gov/articles/PMC5745404", "Proceedings of the Royal Society B 2017")}, ${link("https://pubmed.ncbi.nlm.nih.gov/34399984/", "Atherosclerosis 2021")}. ${t("The heart, longevity and attractiveness studies show a link, not a guarantee, and none of them tested this challenge.")}</p></section>
 
     <section><h2>${t("How it works")}</h2>${rulesList()}${buttons}</section>
-
-    <section class="band lime"><h2>${t("Want to show others you can do it? Then put your money where your mouth is!")}</h2>
-      <p class="pot-pitch">${t("Talk is cheap. Put 100 zł on it, or the same value in dollars. The best player in the pot takes it all.")}</p>
-      <p class="quiet">${t("The pot is optional. But once you're in, there's no backing out, and it closes when the challenge starts. The app only keeps track. You pay and settle up between yourselves.")}</p></section>
 
     <section class="band white"><h2>${t("Go on, what's your excuse?")}</h2>
       <div class="doubts">${doubts.map(([q, a]) => `<details><summary>${t(q)}</summary><p>${t(a)}</p></details>`).join("")}</div></section>
@@ -222,7 +218,6 @@ function gate(mode, message = "", askCode = false) {
       <label>${t("Name / username")}${fresh ? `<small>${t("Other players see this. Use a nickname if you'd rather stay anonymous.")}</small>` : ""}<input name="name" maxlength="20" autocomplete="username" autocapitalize="words" spellcheck="false" required></label>
       <label>${t("Password")}${fresh ? `<small>${t("At least 6 characters. Don't reuse one from another account.")}</small>` : ""}
         <span class="secret"><input name="pin" type="password" maxlength="72" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="${fresh ? "new" : "current"}-password" required><button type="button" class="link" id="peek" aria-pressed="false">${t("Show")}</button></span></label>
-      ${fresh ? `<label class="pot-choice"><input type="checkbox" name="pot"><span><b>${t("Join the money pot: 100 zł")}</b><small>${t("Optional. 100 zł or the same value in dollars. The best player in the pot takes it all. Joining is final. Not sure yet? You can still join later, until the challenge starts.")}</small></span></label>` : ""}
       <p class="error" role="alert">${esc(message)}</p>
       <button class="solid">${t(join ? "Join the challenge" : start ? "Start the challenge" : "Sign in")}</button>
     </form>
@@ -230,7 +225,7 @@ function gate(mode, message = "", askCode = false) {
     ${fresh ? "" : `<p class="quiet">${t("Forgot your password? Your organizer can reset it.")}</p>`}
   </div>`;
   const form = $("form", app);
-  for (const [k, v] of Object.entries(kept)) if (form.elements[k]) k === "pot" ? form.elements[k].checked = true : form.elements[k].value = v;
+  for (const [k, v] of Object.entries(kept)) if (form.elements[k]) form.elements[k].value = v;
   wireLang(app, () => gate(mode, "", askCode));
   $("#peek").onclick = e => {
     const input = form.elements.pin, show = input.type === "password";
@@ -239,7 +234,7 @@ function gate(mode, message = "", askCode = false) {
   };
   onSubmit(form, async f => {
     const args = { p_name: f.name, p_pin: f.pin };
-    if (fresh) Object.assign(args, { p_tz: Intl.DateTimeFormat().resolvedOptions().timeZone, p_pot: !!f.pot });
+    if (fresh) Object.assign(args, { p_tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
     if (start) args.p_month = f.month; else if (f.code) args.p_code = f.code; else if (join) args.p_code = "";
     let result;
     try { result = await call(join ? "join_challenge" : start ? "create_challenge" : "sign_in", args); }
@@ -247,13 +242,12 @@ function gate(mode, message = "", askCode = false) {
     invite = ""; store.set(result.token); shown = 0; accept(result.board);
     history.replaceState(null, "", location.pathname + location.search);
     home(); scrollTo(0, 0);
-    if (start) openAdmin();
-    welcome(true);
+    welcome(true, start);
   });
 }
 
 // Which field a problem belongs to, so the message can sit right under it.
-const FIELD = { code: "code", name: "name", taken: "name", used: "name", pin: "pin", month: "month", pot: "pot", reps: "total" };
+const FIELD = { code: "code", name: "name", taken: "name", used: "name", pin: "pin", month: "month", reps: "total" };
 function showError(form, err) {
   const input = form.elements[FIELD[err.code]], text = err.message || t("Something went wrong. Try again.");
   if (!input) { $(".error", form).textContent = text; return; }
@@ -362,24 +356,19 @@ function home() {
   $("#menu").onclick = openMenu;
   if ($("#admin")) $("#admin").onclick = openAdmin;
   app.querySelectorAll("[data-reps]").forEach(b => b.onclick = () => log(+b.dataset.reps));
-  if ($("#pot")) $("#pot").onclick = () => {
-    if (confirm(t("Join the pot for {n} zł? This is final, you can't leave it later.", { n: c.stake }))) change("set_pot", { p_in: true }, t("You're in the pot"));
-  };
   if ($("#other")) $("#other").onclick = openOther;
   if ($("#undo")) $("#undo").onclick = () => change("undo_set", { p_id: last.id }, t("Removed {n}", { n: last.reps }));
 }
 
 function potSection(c, me, after) {
   const inPot = board.players.filter(p => p.pot);
-  if (!inPot.length && !c.pot_open) return "";
+  if (!inPot.length) return "";
   return `<section class="band lime pot"><h2>${t("The money pot")}</h2>
     <p class="sum">${num(inPot.length * c.stake)} zł</p>
-    <p>${inPot.length ? t("In the pot: {names}", { names: esc(inPot.map(p => p.paid ? `${p.name} (${t("paid")})` : p.name).join(", ")) }) : t("Nobody is in yet.")}</p>
+    <p>${t("In the pot: {names}", { names: esc(inPot.map(p => p.paid ? `${p.name} (${t("paid")})` : p.name).join(", ")) })}</p>
     ${after ? "" : `<p class="quiet">${t("Optional: {n} zł each, or the same value in dollars. The best player in the pot takes it all. If they still tie on extras, they split it.", { n: c.stake })}</p>`}
     <p class="quiet">${t("The app only keeps track. You pay and settle up between yourselves.")}</p>
-${me.pot ? (after ? "" : `<p class="quiet"><b>${t("You're in. Joining is final.")}</b></p>`)
-      : c.pot_open ? `<button class="solid" id="pot">${t("Join the pot for {n} zł", { n: c.stake })}</button><p class="quiet">${t("Last day to join: {day}. Joining is final.", { day: niceDay(new Date((dayNo(c.start) - 1) * 864e5).toISOString().slice(0, 10)) })}</p>`
-      : after ? "" : `<p class="quiet">${t("The pot closed when the challenge started.")}</p>`}</section>`;
+${me.pot && !after ? `<p class="quiet"><b>${t("You're in. Joining is final.")}</b></p>` : ""}</section>`;
 }
 
 function bar(sets, goal) {
@@ -413,7 +402,7 @@ function finish(order, me) {
 let pending = null;    // kept after a failed send, so trying again can't count twice
 async function change(fn, args, done) {
   if (busy) return false;
-  busy = true; app.querySelectorAll(".plates button, .undo button, #pot, #rest").forEach(b => b.disabled = true);
+  busy = true; app.querySelectorAll(".plates button, .undo button, #rest").forEach(b => b.disabled = true);
   try { accept(await call(fn, { p_token: store.get(), ...args })); if (done) toast(done); return true; }
   catch (e) { handle(e); return e.code; }
   finally { busy = false; if (board) home(); }
@@ -489,9 +478,47 @@ async function setReminders(morning, evening) {
 }
 
 // The questions a player gets after signing in, one at a time.
-async function welcome(signedIn) {
-  await loadReminders(); askReminders(signedIn);
-  await loadPhotos(); askPhotos();
+let welcoming = false;
+async function welcome(signedIn, started) {
+  if (welcoming) return;
+  welcoming = true;
+  try {
+    await askPot();
+    if (started && board) openAdmin();
+    await loadReminders(); askReminders(signedIn);
+    await loadPhotos(); askPhotos();
+  } finally { welcoming = false; }
+}
+
+// The money pot is offered once. The panel stays until it's answered, and the database keeps the answer.
+let locked = false;
+function askPot() {
+  return new Promise(done => {
+    if (!board?.pot_offer) return done();
+    const n = board.challenge.stake;
+    open(t("One offer. Right now."), `<p class="pot-pitch">${t("Put {n} zł on yourself, or the same value in dollars. The best player in the pot takes it all.", { n })}</p>
+      <p class="banner"><b>${t("This is your only chance to join.")}</b>${t("Say no and you won't get another one. Say yes and there's no backing out.")}</p>
+      <p style="margin-top:14px">${t("Why now? Because sometimes you have to make quick decisions for the best gains and results.")} <b>${t("Be a man!")}</b></p>
+      <p class="error" role="alert"></p>
+      <div class="ask"><button class="solid" id="potyes">${t("I'm in for {n} zł", { n })}</button><button class="outline" id="potno">${t("No, I'll pass")}</button></div>
+      <p class="quiet">${t("It's optional, and you can play without it. The app only keeps track. You pay and settle up between yourselves.")}</p>`);
+    $("#close").remove(); sheet.scrollTop = 0; locked = true;
+    const finish = () => { locked = false; sheet.removeEventListener("close", again); if (sheet.open) sheet.close(); done(); };
+    const again = () => locked && board ? sheet.showModal() : finish();
+    sheet.addEventListener("close", again);
+    const answer = async p_in => {
+      if (!confirm(t(p_in ? "Join the pot for {n} zł? You can't leave it later." : "Pass on the pot? You won't be asked again.", { n }))) return;
+      const buttons = sheet.querySelectorAll(".ask button"); buttons.forEach(b => b.disabled = true);
+      try { accept(await call("set_pot", { p_token: store.get(), p_in })); home(); finish(); toast(t(p_in ? "You're in the pot" : "No pot for you. Now do your 100.")); }
+      catch (e) {
+        if (e.code === "session") { finish(); return handle(e); }
+        if (e.code === "pot") { board.pot_offer = false; finish(); toast(e.message); return refresh(true); }
+        $(".error", sheet).textContent = e.message || t("Something went wrong. Try again."); buttons.forEach(b => b.disabled = false);
+      }
+    };
+    $("#potyes").onclick = () => answer(true);
+    $("#potno").onclick = () => answer(false);
+  });
 }
 
 // Asks after every sign-in, and once on phones that were already signed in.
@@ -684,7 +711,8 @@ function open(title, html) {
   $("#close").onclick = () => sheet.close();
   if (!sheet.open) sheet.showModal();
 }
-sheet.addEventListener("click", e => { if (e.target === sheet) sheet.close(); });
+sheet.addEventListener("click", e => { if (e.target === sheet && !locked) sheet.close(); });
+sheet.addEventListener("cancel", e => { if (locked) e.preventDefault(); });
 
 function openOther() {
   open(t("Add a set"), `<form novalidate><label>${t("Push-ups")}<input name="reps" type="number" inputmode="numeric" min="1" max="500" autofocus></label><p class="error" role="alert"></p><button class="solid">${t("Add push-ups")}</button></form>`);
@@ -717,7 +745,7 @@ async function shareInvite() {
 }
 
 function openRules() {
-  open(t("The rules"), rulesList());
+  open(t("The rules"), rulesList([...RULES, POT_RULE]));
   sheet.scrollTop = 0;
 }
 

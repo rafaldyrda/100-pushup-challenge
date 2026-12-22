@@ -40,6 +40,8 @@ create table if not exists private.sets (
 -- Optional money pot. The app only tracks who is in; it never handles money.
 alter table private.players add column if not exists in_pot boolean not null default false;
 alter table private.players add column if not exists paid boolean not null default false;
+alter table private.players add column if not exists pot_decided boolean not null default false;  -- has answered the one-time offer
+update private.players set pot_decided = true where in_pot and not pot_decided;
 alter table private.challenge add column if not exists stake int not null default 100;
 -- Many challenges can run side by side. Each player belongs to one.
 alter table private.challenge drop constraint if exists challenge_id_check;
@@ -152,6 +154,7 @@ language sql stable as $$
     'me', p_me.id,
     'today', private.today_for(p_me.tz),
     'final', (select final from f),
+    'pot_offer', (select not p.in_pot and not p.pot_decided and p.today < c.start_date from p cross join c where p.id = p_me.id),
     'my_extra', coalesce((select extra from stat where id = p_me.id), 0),
     'seconds_left', extract(epoch from
        ((private.today_for(p_me.tz) + 1)::timestamp at time zone p_me.tz) - private.clock())::int,
@@ -193,8 +196,8 @@ begin
     return private.err('full', 'This challenge is full.'); end if;
   if p_pot and private.today_for(p_tz) >= p_challenge.start_date then
     return private.err('pot', 'The money pot closed when the challenge started. Untick it to join.'); end if;
-  insert into private.players (challenge_id, name, pin_hash, tz, in_pot, is_organizer)
-  values (p_challenge.id, v_name, extensions.crypt(p_pin, extensions.gen_salt('bf', 10)), p_tz, coalesce(p_pot, false),
+  insert into private.players (challenge_id, name, pin_hash, tz, in_pot, pot_decided, is_organizer)
+  values (p_challenge.id, v_name, extensions.crypt(p_pin, extensions.gen_salt('bf', 10)), p_tz, coalesce(p_pot, false), coalesce(p_pot, false),
           not exists (select 1 from private.players where challenge_id = p_challenge.id and is_organizer))
   returning * into v_me;
   return json_build_object('token', private.new_session(v_me.id), 'board', private.board(v_me));
@@ -305,17 +308,21 @@ begin
   return private.board(v_me);
 end $$;
 
--- Join the money pot, until midnight when the challenge starts. Joining is final.
+-- Answer the money pot offer. It comes once, right after signing up, and the answer is final.
 create or replace function public.set_pot(p_token text, p_in boolean) returns json
 language plpgsql security definer set search_path = '' as $$
 declare v_me private.players := private.whoami(p_token);
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
-  if not coalesce(p_in, false) then
+  select * into v_me from private.players where id = v_me.id for update;  -- two phones can't both answer
+  if v_me.in_pot and not coalesce(p_in, false) then
     return private.err('pot', 'Joining the pot is final. Only the organizer can take you out.'); end if;
+  if v_me.pot_decided and coalesce(p_in, false) and not v_me.in_pot then
+    return private.err('pot', 'The pot was a one-time offer, and you passed on it.'); end if;
+  if v_me.pot_decided then return private.board(v_me); end if;  -- the same answer again, after a dropped connection
   if private.today_for(v_me.tz) >= (select start_date from private.challenge where id = v_me.challenge_id) then
     return private.err('pot', 'The money pot closed when the challenge started.'); end if;
-  update private.players set in_pot = true where id = v_me.id;
+  update private.players set in_pot = coalesce(p_in, false), pot_decided = true where id = v_me.id;
   return private.board(v_me);
 end $$;
 

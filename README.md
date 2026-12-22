@@ -26,7 +26,7 @@ Put those two values in `config.js`. Both are meant to be public. **Never** put 
 - Most days at 100 wins. 100 a day is all anyone needs.
 - Extra push-ups are logged privately: other players, the organizer included, see 100 at most in the app. Extras never carry to the next day.
 - If players are tied on days once everyone's last day is over, the most extra push-ups wins.
-- Money pot (optional): 100 zł each, or the same value in dollars. Players can opt in at sign-up or on the home screen until the challenge starts, and joining is final. Only the organizer can take someone else out. The best-placed player in the pot takes it; a full tie splits it. The app only tracks who is in and never handles money.
+- Money pot (optional): 100 zł each, or the same value in dollars. It isn't mentioned on the landing page. Each player who signs up before the challenge starts is asked once, right after signing up, and the answer is final either way. Only the organizer can take someone else out. The best-placed player in the pot takes it; a full tie splits it. The app only tracks who is in and never handles money.
 - Each player has 3 rest days a month, taken on the day itself. A rest day counts as a completed day, for the standings and the streak, and has its own color. Reaching 100 that day gives it back.
 - A missed day shows as missed and restarts the streak. The player keeps going.
 - After midnight a day is locked. Only the organizer can change it.
