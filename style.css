@@ -245,6 +245,13 @@ a.solid,.outline{text-decoration:none}
 .stick{position:fixed;left:0;right:0;bottom:0;z-index:4;padding:10px 20px calc(10px + env(safe-area-inset-bottom));background:rgb(25 25 25/.94)}
 .stick .solid{max-width:440px;margin:0 auto}
 [hidden]{display:none!important}
+.pot-rules{margin-top:14px;border:solid var(--lime);border-width:3px 0}
+.pot-rules summary{display:flex;justify-content:space-between;align-items:center;gap:14px;min-height:52px;padding:10px 0;cursor:pointer;list-style:none;font-size:18px;font-weight:700}
+.pot-rules summary::-webkit-details-marker{display:none}
+.pot-rules summary::after{content:"+";font-size:30px;line-height:.8}
+.pot-rules[open] summary::after{content:"\2212"}
+.pot-rules .rules{margin:0}
+#potrules{display:block}
 .pot-pitch{margin-top:12px;font-size:20px;line-height:1.35;font-weight:600}
 .lime .quiet{margin-top:10px}
 .pitch{margin-top:20px;font-size:20px;line-height:1.35}

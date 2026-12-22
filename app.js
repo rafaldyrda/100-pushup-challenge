@@ -203,6 +203,23 @@ const RULES = [
   ["Most days wins", "Whoever has the most completed days that month wins the challenge. Rest days count."]
 ];
 const POT_RULE = ["The {money} pot is a one-time offer", "It's optional, and you're asked once, right after you sign up. Join then or not at all, and joining is final. The best player in the pot takes it all. If it's still a tie after extras, they split it."];
+// What the database does: private.board ranks the pot by completed days, then by extras once the challenge is final.
+const POT_RULES = [
+  ["Only players in the pot can win it", "If someone outside the pot has the best month, the money still goes to the best player in it."],
+  ["Most completed days wins it", "A day counts if you do 100 push-ups before your midnight, or take one of your {n} rest days."],
+  ["Tied on days? Extras decide", "The most push-ups above 100 a day, added up over the whole month, wins. Your extras stay private."],
+  ["Still tied? You split it", "The tied players share the pot equally. If nobody completes a single day, everyone in the pot gets their own money back."],
+  ["The winner takes it all", "The pot is {money} from every player in it."],
+  ["Pay before it starts", "Pay in your {money} before {day}. If you haven't paid by then, the organizer takes you out of the pot."],
+  ["One chance, no backing out", "You're asked once, right after you sign up. After that you can't join, and you can't leave."],
+  ["Only log what you really did", "The organizer can fix a wrong day. If you disagree about a result, settle it as a group before anyone gets paid."],
+  ["The result comes after the last midnight", "The app names the winner once the last day has ended for every player, in their own time zone."],
+  ["The app never holds the money", "It only keeps track. You pay in and pay out between yourselves."]
+];
+const potRules = () => {
+  const c = board.challenge, v = { money: money(c.stake), n: c.rest_days, day: niceDay(c.start) };
+  return `<dl class="rules dark">${POT_RULES.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b, v)}</dd></div>`).join("")}</dl>`;
+};
 const rulesList = (rules = RULES) => `<dl class="rules dark">${rules.map(([a, b]) => `<div><dt>${t(a, a === POT_RULE[0] ? { money: money(board.challenge.stake) } : {})}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>`;
 
 function landing() {
@@ -461,6 +478,7 @@ function home() {
   if ($("#invite")) $("#invite").onclick = shareInvite;
   if ($("#howto")) $("#howto").onclick = openVideo;
   if ($("#photos")) $("#photos").onclick = openPhotos;
+  if ($("#potrules")) $("#potrules").onclick = openPotRules;
   if ($("#potnames")) $("#potnames").onclick = () => { potNames = !potNames; home(); $("#potnames").focus({ preventScroll: true }); };
   if ($("#remind")) $("#remind").onclick = () => setReminders(true, true);
   app.querySelectorAll("[data-remind]").forEach(b => b.onchange = () => setReminders($("[data-remind=morning]").checked, $("[data-remind=evening]").checked));
@@ -484,7 +502,8 @@ function potSection(c, after) {
     <p class="sum" style="--len:${sum.length}">${sum}${after ? "" : ` <small>${t("to win")}</small>`}</p>
     ${potNames ? `<ul id="potlist">${inPot.map(p => `<li>${who(p, 40)}</li>`).join("")}</ul>`
       : `<div class="pot-faces" id="potlist" role="img" aria-label="${esc(inPot.map(p => p.name).join(", "))}">${inPot.map(p => face(p, 60)).join("")}</div>`}
-    <button class="link" id="potnames" aria-expanded="${potNames}" aria-controls="potlist">${t(potNames ? "Hide names" : "Show names")}</button></section>`;
+    <button class="link" id="potnames" aria-expanded="${potNames}" aria-controls="potlist">${t(potNames ? "Hide names" : "Show names")}</button>
+    <button class="link" id="potrules">${t("How to win the pot")}</button></section>`;
 }
 
 function bar(sets, goal) {
@@ -659,6 +678,7 @@ function askPot() {
     open(t("Do you have balls of steel? Prove it!"), `<p class="pot-pitch">${t("Put {money} on yourself. At the end of the challenge, the best player in the pot takes it all.", n)}</p>
       <p class="banner"><b>${t("This is your only chance to join.")}</b>${t("Say no and you won't get another one. Say yes and there's no backing out.")}</p>
       <p style="margin-top:14px">${t("Why now? Because sometimes you have to make quick decisions for the best gains and results.")}</p>
+      <details class="pot-rules"><summary>${t("How to win the pot")}</summary>${potRules()}</details>
       <p class="error" role="alert"></p>
       <div class="ask"><button class="solid" id="potyes">${t("I'm in for {money}", n)}</button><button class="outline" id="potno">${t("No, I'll pass")}</button></div>
       <p class="quiet">${t("It's optional, and you can play without it. The app only keeps track. You pay and settle up between yourselves.")}</p>`);
@@ -911,7 +931,14 @@ async function shareInvite() {
 }
 
 function openRules() {
-  open(t("The rules"), rulesList(board.challenge.pot_on ? [...RULES, POT_RULE] : RULES));
+  const pot = board.challenge.pot_on;
+  open(t("The rules"), rulesList(pot ? [...RULES, POT_RULE] : RULES) + (pot ? `<button class="link" id="morepot">${t("How to win the pot")}</button>` : ""));
+  if (pot) $("#morepot").onclick = openPotRules;
+  sheet.scrollTop = 0;
+}
+
+function openPotRules() {
+  open(t("How to win the pot"), potRules());
   sheet.scrollTop = 0;
 }
 
