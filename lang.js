@@ -154,7 +154,7 @@ const POLISH = {
   "This is your only chance to join.": "To jedyna szansa, żeby dołączyć.",
   "Say no and you won't get another one. Say yes and there's no backing out.": "Jeśli odmówisz, drugiej nie będzie. Jeśli się zgodzisz, nie można się już wycofać.",
   "Why now? Because sometimes you have to make quick decisions for the best gains and results.": "Dlaczego teraz? Bo czasem trzeba szybko podjąć decyzję, żeby mieć najlepsze efekty.",
-  "Be a man!": "Bądź facetem!",
+  "Have balls of steel? Prove it!": "Masz jaja ze stali? Udowodnij!",
   "I'm in for {n} zł": "Wchodzę za {n} zł",
   "No, I'll pass": "Nie, odpuszczam",
   "It's optional, and you can play without it. The app only keeps track. You pay and settle up between yourselves.": "To nieobowiązkowe, bez puli też można grać. Aplikacja tylko zapisuje, kto gra. Wpłaty i wypłatę załatwiacie między sobą.",

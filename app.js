@@ -498,7 +498,7 @@ function askPot() {
     const n = board.challenge.stake;
     open(t("One offer. Right now."), `<p class="pot-pitch">${t("Put {n} zł on yourself, or the same value in dollars. The best player in the pot takes it all.", { n })}</p>
       <p class="banner"><b>${t("This is your only chance to join.")}</b>${t("Say no and you won't get another one. Say yes and there's no backing out.")}</p>
-      <p style="margin-top:14px">${t("Why now? Because sometimes you have to make quick decisions for the best gains and results.")} <b>${t("Be a man!")}</b></p>
+      <p style="margin-top:14px">${t("Why now? Because sometimes you have to make quick decisions for the best gains and results.")} <b>${t("Have balls of steel? Prove it!")}</b></p>
       <p class="error" role="alert"></p>
       <div class="ask"><button class="solid" id="potyes">${t("I'm in for {n} zł", { n })}</button><button class="outline" id="potno">${t("No, I'll pass")}</button></div>
       <p class="quiet">${t("It's optional, and you can play without it. The app only keeps track. You pay and settle up between yourselves.")}</p>`);
