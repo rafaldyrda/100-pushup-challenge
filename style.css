@@ -82,6 +82,13 @@ background:radial-gradient(circle,transparent 57%,rgb(0 0 0/.6) 58% 60%,transpar
 .undo .link{color:#fff}
 .invite{margin-top:26px}
 .invite .quiet{margin-top:10px;text-align:center}
+.reminders{margin-top:26px;display:grid;gap:10px}
+.reminders h3{font-size:20px}
+.reminders .outline{width:100%;background:none;cursor:pointer}
+.reminders .outline:disabled{opacity:.6}
+.reminders .quiet{text-align:center}
+.steps{margin:14px 0;padding-left:26px;display:grid;gap:10px}
+.steps li::marker{color:var(--lime);font-weight:700}
 .howto{display:inline-flex;align-items:center;gap:10px;min-height:44px;margin:2px 0 6px;padding:6px 0;border:0;background:none;font-weight:600;text-decoration:underline;text-decoration-color:var(--lime);text-decoration-thickness:3px;text-underline-offset:5px}
 .howto i{width:30px;height:22px;border-radius:5px;background:linear-gradient(#191919,#191919) center/0 0 no-repeat,var(--lime);position:relative}
 .howto i::after{content:"";position:absolute;left:11px;top:5px;width:10px;height:12px;background:#191919;clip-path:polygon(0 0,100% 50%,0 100%)}
@@ -236,6 +243,8 @@ dialog .langs>div{position:static;width:100%}
 dialog{border:0;border-top:6px solid var(--lime);padding:20px 20px calc(24px + env(safe-area-inset-bottom));width:100%;max-width:480px;max-height:92dvh;margin:auto auto 0;background:var(--ink);color:var(--text);overflow:auto}
 dialog::backdrop{background:rgb(0 0 0/.75)}
 dialog .head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+dialog .head h2{font-size:clamp(23px,7.4vw,32px)}
+dialog .head+p{margin-top:14px}
 dialog h3{font-size:22px;margin-top:34px}
 dialog form{margin-top:14px}
 .code{font-size:36px;font-weight:700;letter-spacing:.06em;color:var(--lime);user-select:all;-webkit-user-select:all}

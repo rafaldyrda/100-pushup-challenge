@@ -57,6 +57,7 @@ async function refresh(quiet) {
     const b = await call("get_board", { p_token: store.get() });
     if (v !== version) return;               // something newer arrived meanwhile
     accept(b); home();
+    if (!reminders) loadReminders();
   } catch (e) {
     if (v !== version) return;
     if (e.code === "session") handle(e);
@@ -80,7 +81,7 @@ const LANGS = [["en", "English"], ["pl", "Polski"]];
 const langSwitch = short => `<details class="langs"><summary aria-label="${t("Language")}: ${LANGS.find(x => x[0] === lang)[1]}">${FLAGS[lang]}<span>${short ? lang.toUpperCase() : LANGS.find(x => x[0] === lang)[1]}</span></summary>
   <div>${LANGS.map(([code, name]) => `<button type="button" lang="${code}" data-lang="${code}" aria-pressed="${lang === code}">${FLAGS[code]}<span>${name}</span></button>`).join("")}</div></details>`;
 function wireLang(root, redraw) {
-  root.querySelectorAll("[data-lang]").forEach(b => b.onclick = () => { setLang(b.dataset.lang); redraw(); });
+  root.querySelectorAll("[data-lang]").forEach(b => b.onclick = () => { setLang(b.dataset.lang); redraw(); if (board) loadReminders(); });
 }
 const closeLangs = keep => document.querySelectorAll(".langs[open]").forEach(d => { if (d !== keep) d.open = false; });
 document.addEventListener("click", e => closeLangs(e.target.closest?.(".langs")));
@@ -200,7 +201,6 @@ function landing() {
 
 function gate(mode, message = "", askCode = false) {
   const join = mode === "join", start = mode === "start", fresh = join || start;
-  const ios = /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone;
   const kept = Object.fromEntries(new FormData($("form", app) || undefined));
   const now = new Date(), months = [];
   for (let i = now.getDate() === 1 ? 0 : 1; months.length < 12; i++) {
@@ -211,7 +211,7 @@ function gate(mode, message = "", askCode = false) {
       <div class="top"><a class="link" href="#">${t("Back")}</a>${langSwitch()}</div>${brand()}</div>
     <h2>${t(join ? "Join a challenge" : start ? "Start a new challenge" : "Sign in")}</h2>
     ${start ? `<p class="lead-in">${t("Pick a month. You'll be the organizer and get a code to share with friends.")}</p>` : ""}
-    ${ios ? `<p class="banner">${t("On iPhone, tap Share, then Add to Home Screen. Open the app from there before you sign in.")}</p>` : ""}
+    ${ios && !navigator.standalone ? `<p class="banner">${t("On iPhone, tap Share, then Add to Home Screen. Open the app from there before you sign in.")}</p>` : ""}
     <form novalidate>
       ${start ? `<label>${t("Month")}<select name="month">${months.join("")}</select></label>` : ""}
       ${join || askCode ? `<label>${t("Invite code")}<input name="code" value="${esc(invite)}" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>` : ""}
@@ -242,7 +242,7 @@ function gate(mode, message = "", askCode = false) {
     catch (e) { if (e.code === "which" && !askCode) return gate(mode, e.message, true); throw e; }
     invite = ""; store.set(result.token); shown = 0; accept(result.board);
     history.replaceState(null, "", location.pathname + location.search);
-    home(); scrollTo(0, 0);
+    home(); scrollTo(0, 0); loadReminders();
     if (start) openAdmin();
   });
 }
@@ -325,6 +325,7 @@ function home() {
   </div>
   <div class="invite"><button class="solid" id="invite">${t("Invite friends")}</button>
     <p class="quiet">${t(during ? "Anyone can still join. The days before they join count as missed." : "The more friends, the better the race. Your link fills in the code for them.")}</p></div>
+  ${remindersBox()}
   <section><h2>${t("Today's race")}</h2><ol class="race">${race.map(p => `
     <li class="${p.id === me.id ? "me" : ""}"><div class="top"><span class="name">${esc(p.name)}${p.id === me.id ? " " + t("(you)") : ""}</span><b>${p.t < c.goal && p.rests.includes(p.today) ? `<small>${t("Rest day")}</small> ` : ""}${num(p.t)}${p.t >= c.goal ? check() : ""}</b></div>
     <div class="bar${p.t < c.goal && p.rests.includes(p.today) ? " resting" : ""}" aria-hidden="true">${bar(p.sets, c.goal)}</div></li>`).join("")}</ol></section>`}
@@ -344,6 +345,8 @@ function home() {
   $("#rules").onclick = openRules;
   if ($("#invite")) $("#invite").onclick = shareInvite;
   if ($("#howto")) $("#howto").onclick = openVideo;
+  if ($("#remind")) $("#remind").onclick = () => setReminders(true, true);
+  app.querySelectorAll("[data-remind]").forEach(b => b.onchange = () => setReminders($("[data-remind=morning]").checked, $("[data-remind=evening]").checked));
   if ($("#rest")) $("#rest").onclick = () => {
     if (resting) return change("set_rest", { p_on: false }, t("Rest day cancelled"));
     if (confirm(t("Take a rest day today? It counts as a completed day. You have {n} left this month.", { n: restLeft }))) change("set_rest", { p_on: true }, t("Rest well. Today counts as completed."));
@@ -416,6 +419,75 @@ async function log(reps) {
   if (r === true && was < board.challenge.goal && me() >= board.challenge.goal) toast(t("That's 100. Done for today."));
 }
 
+// ---------- Reminders ----------
+// Phone notifications at 6 a.m. and 8 p.m. Each phone has to turn them on itself.
+const ios = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1);
+const canPush = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+let reminders = null, reminding = false;    // { key, morning, evening } for this phone
+const phonePush = async () => canPush ? (await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription()) || null : null;
+
+async function loadReminders() {
+  if (!canPush || !store.get()) return;
+  const token = store.get();
+  try {
+    const sub = Notification.permission === "granted" ? await phonePush() : null;
+    const r = await call("get_reminders", { p_token: token, p_endpoint: sub?.endpoint ?? null, p_lang: lang });
+    if (token !== store.get() || reminding) return;
+    const changed = !reminders || r.morning !== reminders.morning || r.evening !== reminders.evening;
+    reminders = r;
+    if (changed && (r.morning || r.evening) && board && !busy) home();
+  } catch {}
+}
+
+function remindersBox() {
+  const on = reminders && (reminders.morning || reminders.evening), off = reminding ? "disabled" : "";
+  const pick = (kind, title, note) => `<label class="pot-choice"><input type="checkbox" data-remind="${kind}" ${reminders[kind] ? "checked" : ""} ${off}><span><b>${title}</b><small>${note}</small></span></label>`;
+  return `<div class="reminders">${on
+    ? `<h3>${t("Reminders on this phone")}</h3>${pick("morning", t("6 a.m."), t("Every morning of the challenge."))}${pick("evening", t("8 p.m."), t("Only if you haven't finished your 100."))}`
+    : `<button class="outline" id="remind" ${off}>${t("Turn on reminders")}</button><p class="quiet">${t("A notification at 6 a.m., and another at 8 p.m. if you haven't finished your 100.")}</p>`}</div>`;
+}
+
+async function setReminders(morning, evening) {
+  if (reminding) return;
+  if (!canPush) return remindersHelp();
+  // Phones only allow this question straight after a tap, so it comes first.
+  const allowed = morning || evening ? await Notification.requestPermission() : "granted";
+  if (allowed !== "granted") { if (allowed === "denied") remindersHelp(true); return; }
+  reminding = true; home();
+  let made = null;
+  try {
+    const first = !reminders?.morning && !reminders?.evening;
+    let sub = await phonePush();
+    if (!sub && (morning || evening)) {
+      if (!reminders?.key) reminders = await call("get_reminders", { p_token: store.get() });
+      if (!reminders.key) throw {};
+      await navigator.serviceWorker.register("sw.js");
+      const ready = await navigator.serviceWorker.ready;
+      const key = Uint8Array.from(atob(reminders.key.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+      sub = made = await ready.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    }
+    if (sub) {
+      const { endpoint, keys } = sub.toJSON();
+      reminders = await call("set_reminders", { p_token: store.get(), p_endpoint: endpoint, p_p256dh: keys.p256dh, p_auth: keys.auth, p_morning: morning, p_evening: evening, p_lang: lang });
+      if (!morning && !evening) await sub.unsubscribe();
+    }
+    toast(t(!morning && !evening ? "Reminders are off" : first ? "Reminders are on. A test notification is on its way." : "Reminders saved"));
+  } catch (e) {
+    made?.unsubscribe().catch(() => {});
+    handle(e.code ? e : { message: t("This phone couldn't turn on reminders. Try again.") });
+  } finally { reminding = false; if (board) home(); }
+}
+
+function remindersHelp(blocked) {
+  const steps = list => `<ol class="steps">${list.map(x => `<li>${t(x)}</li>`).join("")}</ol>`;
+  open(t("Turn on reminders"), blocked
+    ? `<p>${t("Notifications are blocked for this app. Allow them in your phone's settings, then come back and try again.")}</p>`
+    : ios && !navigator.standalone
+      ? `<p>${t("On iPhone, reminders only work when the app is on your Home Screen.")}</p>${steps(["In Safari, tap Share, then Add to Home Screen.", "Open the app from its new icon and sign in.", "Tap Turn on reminders, then Allow."])}<p class="quiet">${t("You need iOS 16.4 or later.")}</p>`
+      : ios ? `<p>${t("You need iOS 16.4 or later.")}</p>`
+        : `<p>${t("This browser can't show reminders. Open the app in Chrome and turn them on there.")}</p>`);
+}
+
 // ---------- Pop-up panels ----------
 function open(title, html) {
   sheet.innerHTML = `<div class="head"><h2>${esc(title)}</h2><button class="link" id="close">${t("Close")}</button></div>${html}`;
@@ -469,7 +541,11 @@ function openMenu() {
   wireLang(sheet, () => { home(); openMenu(); });
   if ($("#manage", sheet)) $("#manage", sheet).onclick = openAdmin;
   $("#out").onclick = async () => {
-    const token = store.get(); store.set(null); board = null; version++; shown = 0; sheet.close(); landing(); scrollTo(0, 0);
+    const token = store.get(); store.set(null); board = null; reminders = null; version++; shown = 0; sheet.close(); landing(); scrollTo(0, 0);
+    try {   // this phone shouldn't be reminded any more
+      const sub = await phonePush();
+      if (sub) { await sub.unsubscribe(); await call("set_reminders", { p_token: token, p_endpoint: sub.endpoint, p_p256dh: "", p_auth: "", p_morning: false, p_evening: false }); }
+    } catch {}
     try { await call("sign_out", { p_token: token }); } catch {}
   };
 }

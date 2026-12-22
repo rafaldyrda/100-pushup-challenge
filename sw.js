@@ -1,9 +1,18 @@
 // Keeps a copy of the app on the phone so it opens on a weak signal.
 // Always tries the network first, so updates arrive straight away. Scores are never cached.
-const CACHE = "pushups-13";
+const CACHE = "pushups-14";
 const FILES = ["./", "index.html", "style.css", "app.js", "lang.js", "scene.js", "config.js", "manifest.webmanifest", "fonts/kanit-latin-400-normal.woff2", "fonts/kanit-latin-ext-400-normal.woff2", "fonts/kanit-latin-600-normal.woff2", "fonts/kanit-latin-ext-600-normal.woff2", "fonts/kanit-latin-700-normal.woff2", "fonts/kanit-latin-ext-700-normal.woff2", "fonts/kanit-latin-800-italic.woff2", "fonts/kanit-latin-ext-800-italic.woff2", "icons/icon-192.png"];
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith("pushups-") && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
+// Reminders. The text arrives ready to show; see database/send-reminders.
+self.addEventListener("push", e => {
+  let m = {}; try { m = e.data.json(); } catch {}
+  e.waitUntil(self.registration.showNotification(m.title || "100 Pushups", { body: m.body || "", tag: m.tag || "today", icon: "icons/icon-192.png", badge: "icons/badge.png" }));
+});
+self.addEventListener("notificationclick", e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(list => list.length ? list[0].focus() : self.clients.openWindow("./")));
+});
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(fetch(e.request.url, { cache: "no-cache" }).then(r => {

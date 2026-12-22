@@ -448,6 +448,165 @@ begin
   return private.board(v_me);
 end $$;
 
+-- ---------- Reminders ----------
+-- Each phone that turned reminders on has one row. Every 5 minutes the database looks for
+-- phones where it's 6 a.m. (everyone) or 8 p.m. (only players who aren't done) and wakes the
+-- sender in database/send-reminders, which delivers the notifications.
+create table if not exists private.push_config (
+  id int primary key default 1 check (id = 1),
+  sender_url text,          -- https://<project>.supabase.co/functions/v1/send-reminders
+  secret text not null,     -- only the database and the sender know it
+  public_key text,          -- the sender makes this pair the first time it runs
+  private_key text
+);
+create table if not exists private.push_phones (
+  endpoint text primary key,
+  player_id uuid not null references private.players on delete cascade,
+  p256dh text not null,
+  auth text not null,
+  lang text not null default 'en',
+  morning boolean not null default true,
+  evening boolean not null default true,
+  morning_sent date,
+  evening_sent date,
+  welcomed boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists push_phones_player on private.push_phones (player_id);
+alter table private.push_config enable row level security;
+alter table private.push_phones enable row level security;
+insert into private.push_config (id, secret) values (1, encode(extensions.gen_random_bytes(32), 'hex')) on conflict (id) do nothing;
+
+-- Everything that should go out right now. Reminders have a two-hour window, so a short outage only delays them.
+create or replace function private.reminders_due() returns table (endpoint text, kind text, today date, item json)
+language sql stable as $$
+  with x as (
+    select ph.*, l.at::date as today, l.at::time as clock, c.start_date, c.end_date, c.goal,
+      coalesce((select sum(s.reps) from private.sets s where s.player_id = ph.player_id and s.day = l.at::date), 0)::int as total,
+      exists (select 1 from private.rests r where r.player_id = ph.player_id and r.day = l.at::date) as resting
+    from private.push_phones ph join private.players p on p.id = ph.player_id
+    join private.challenge c on c.id = p.challenge_id
+    cross join lateral (select private.clock() at time zone p.tz as at) l
+  ), k as (
+    select x.*, case
+      when not welcomed and created_at > private.clock() - interval '10 minutes' then 'welcome'
+      when today not between start_date and end_date or total >= goal or resting then null
+      when morning and clock >= '06:00' and clock < '08:00' and morning_sent is distinct from today then 'morning'
+      when evening and clock >= '20:00' and clock < '22:00' and evening_sent is distinct from today then 'evening'
+    end as kind from x
+  )
+  select k.endpoint, k.kind, k.today, json_build_object('endpoint', k.endpoint, 'p256dh', k.p256dh, 'auth', k.auth, 'lang', k.lang,
+    'kind', k.kind, 'day', k.today - k.start_date + 1, 'length', k.end_date - k.start_date + 1, 'left', k.goal - k.total)
+  from k where k.kind is not null
+$$;
+
+create or replace function private.send_reminders() returns void
+language plpgsql as $$
+declare v private.push_config;
+begin
+  select * into v from private.push_config where id = 1;
+  if v.sender_url is null or not exists (select 1 from private.reminders_due()) then return; end if;
+  perform net.http_post(url := v.sender_url, body := '{}'::jsonb,
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-reminder-secret', v.secret), timeout_milliseconds := 30000);
+end $$;
+
+-- What this phone has turned on, and the public key it needs to turn reminders on.
+create or replace function public.get_reminders(p_token text, p_endpoint text default null, p_lang text default null) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token); v private.push_phones;
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  update private.push_phones set lang = case when p_lang = 'pl' then 'pl' else 'en' end
+   where endpoint = p_endpoint and player_id = v_me.id returning * into v;
+  return json_build_object('key', (select public_key from private.push_config where id = 1),
+    'morning', coalesce(v.morning, false), 'evening', coalesce(v.evening, false));
+end $$;
+
+create or replace function public.set_reminders(p_token text, p_endpoint text, p_p256dh text, p_auth text,
+  p_morning boolean, p_evening boolean, p_lang text default 'en') returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token); v_now timestamp; v_lang text := case when p_lang = 'pl' then 'pl' else 'en' end;
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if not coalesce(p_morning, false) and not coalesce(p_evening, false) then
+    delete from private.push_phones where endpoint = p_endpoint and player_id = v_me.id;
+    return public.get_reminders(p_token, p_endpoint, p_lang);
+  end if;
+  -- Only the real notification services of Google, Apple, Mozilla and Microsoft.
+  if coalesce(p_endpoint, '') !~ '^https://(fcm\.googleapis\.com|jmt17\.google\.com|([a-z0-9-]+\.)*push\.apple\.com|([a-z0-9-]+\.)*push\.services\.mozilla\.com|([a-z0-9-]+\.)*notify\.windows\.com)/[!-~]+$'
+     or length(p_endpoint) > 1000 or coalesce(p_p256dh, '') !~ '^[A-Za-z0-9_-]{87}$' or coalesce(p_auth, '') !~ '^[A-Za-z0-9_-]{22}$' then
+    return private.err('push', 'This phone couldn''t turn on reminders.'); end if;
+  v_now := private.clock() at time zone v_me.tz;
+  -- The phone may have belonged to another player who signed out.
+  delete from private.push_phones where endpoint = p_endpoint and player_id <> v_me.id;
+  insert into private.push_phones as ph (endpoint, player_id, p256dh, auth, lang, morning, evening, morning_sent, evening_sent, created_at)
+  values (p_endpoint, v_me.id, p_p256dh, p_auth, v_lang, coalesce(p_morning, false), coalesce(p_evening, false),
+    case when v_now::time >= '06:00' then v_now::date end, case when v_now::time >= '20:00' then v_now::date end, private.clock())
+  on conflict (endpoint) do update set p256dh = excluded.p256dh, auth = excluded.auth, lang = excluded.lang,
+    morning = excluded.morning, evening = excluded.evening,
+    -- Turning one on after its time starts tomorrow.
+    morning_sent = case when excluded.morning and not ph.morning then coalesce(excluded.morning_sent, ph.morning_sent) else ph.morning_sent end,
+    evening_sent = case when excluded.evening and not ph.evening then coalesce(excluded.evening_sent, ph.evening_sent) else ph.evening_sent end;
+  delete from private.push_phones where player_id = v_me.id and endpoint in (
+    select endpoint from private.push_phones where player_id = v_me.id order by created_at desc, endpoint offset 5);
+  begin perform private.send_reminders(); exception when others then null; end;  -- the first one says "Reminders are on"
+  return public.get_reminders(p_token, p_endpoint, p_lang);
+end $$;
+
+-- Only for the sender. Marks what it hands out, so nobody is reminded twice.
+create or replace function public.reminders_take(p_secret text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v private.push_config; v_items json;
+begin
+  select * into v from private.push_config where id = 1 for update;  -- one sender at a time
+  if p_secret is distinct from v.secret then return private.err('secret', 'Not allowed.'); end if;
+  if v.private_key is null then return json_build_object('needs_keys', true); end if;
+  with due as materialized (select * from private.reminders_due()),
+  mark as (update private.push_phones ph set
+      welcomed = ph.welcomed or due.kind = 'welcome',
+      morning_sent = case when due.kind = 'morning' then due.today else ph.morning_sent end,
+      evening_sent = case when due.kind = 'evening' then due.today else ph.evening_sent end
+    from due where due.endpoint = ph.endpoint returning ph.endpoint)
+  select coalesce(json_agg(due.item), '[]'::json) into v_items from due join mark using (endpoint);
+  return json_build_object('public_key', v.public_key, 'private_key', v.private_key, 'items', v_items);
+end $$;
+
+create or replace function public.reminders_keys(p_secret text, p_public text, p_private text) returns json
+language plpgsql security definer set search_path = '' as $$
+begin
+  update private.push_config set public_key = p_public, private_key = p_private
+   where id = 1 and secret = p_secret and private_key is null;
+  return json_build_object('ok', found);
+end $$;
+
+-- 'gone' phones turned notifications off or deleted the app. 'retry' ones go out again in 5 minutes.
+create or replace function public.reminders_report(p_secret text, p_gone text[], p_retry json) returns json
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from private.push_config where secret = p_secret) then return private.err('secret', 'Not allowed.'); end if;
+  delete from private.push_phones where endpoint = any(p_gone);
+  update private.push_phones ph set
+    welcomed = ph.welcomed and r.kind <> 'welcome',
+    morning_sent = case when r.kind = 'morning' then null else ph.morning_sent end,
+    evening_sent = case when r.kind = 'evening' then null else ph.evening_sent end
+  from json_to_recordset(p_retry) as r(endpoint text, kind text) where r.endpoint = ph.endpoint;
+  return json_build_object('ok', true);
+end $$;
+
+revoke all on function public.reminders_take(text), public.reminders_keys(text, text, text), public.reminders_report(text, text[], json)
+  from public, anon, authenticated;
+grant execute on function public.reminders_take(text), public.reminders_keys(text, text, text), public.reminders_report(text, text[], json) to service_role;
+
+-- The clock that checks every 5 minutes.
+do $$
+begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_cron') then
+    create extension if not exists pg_net with schema extensions;
+    create extension if not exists pg_cron;
+    perform cron.schedule('reminders', '*/5 * * * *', 'select private.send_reminders()');
+  end if;
+end $$;
+
 revoke all on all functions in schema private from public;
 do $$
 declare f regprocedure;
@@ -455,7 +614,8 @@ begin
   for f in select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname in ('join_challenge','create_challenge','sign_in','sign_out','get_board','log_set',
       'undo_set','set_pot','set_rest','organizer_set_day','organizer_reset_pin','organizer_remove_player',
-      'organizer_update_player','organizer_hand_over','organizer_new_code','organizer_remove_from_pot')
+      'organizer_update_player','organizer_hand_over','organizer_new_code','organizer_remove_from_pot',
+      'get_reminders','set_reminders')
   loop
     execute format('revoke all on function %s from public', f);
     execute format('grant execute on function %s to anon', f);
