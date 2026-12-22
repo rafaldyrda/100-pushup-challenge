@@ -39,7 +39,7 @@ English and Polish. The app follows the phone's language, and players can switch
 Each challenge covers one calendar month and has its own invite code, players, standings and pot. Whoever starts it is the organizer. A phone is signed in to one challenge at a time. At most 30 new challenges can be started per day.
 
 ## Organizer tools
-Tap your name: share the invite, fix a day, reset a PIN, remove a player.
+The organizer sees a **Manage challenge** bar at the top of the home screen. From there they can share the invite, get a new code, and open any player to mark the pot as paid, fix a day, rename them, reset their PIN, hand over the organizer role or remove them.
 
 ## Security notes
 - PINs are stored hashed. Five wrong tries lock that name for 15 minutes.

@@ -39,6 +39,18 @@ header #menu{flex:0 1 auto;max-width:32%;overflow:hidden;text-overflow:ellipsis;
 header .langs{gap:2px;margin:0;flex:none}
 header .langs button{min-width:38px;padding:10px 4px;text-align:center}
 
+.organize{display:flex;justify-content:space-between;align-items:center;gap:12px;width:calc(100% + 40px);margin:0 -20px;padding:8px 20px;min-height:46px;border:0;background:var(--lime);color:#191919;text-align:left;font-size:16px}
+.organize b{font-weight:700;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px;white-space:nowrap}
+.people{list-style:none;margin:14px 0 12px;padding:0;border-bottom:1px solid var(--line)}
+.people button{display:grid;gap:2px;width:100%;padding:13px 34px 13px 0;border:0;border-top:1px solid var(--line);background:none;text-align:left;position:relative;overflow-wrap:anywhere}
+.people button::after{content:"";position:absolute;right:4px;top:50%;width:12px;height:18px;margin-top:-9px;background:var(--lime);clip-path:polygon(0 0,45% 0,100% 50%,45% 100%,0 100%,55% 50%)}
+.people b{font-size:20px;line-height:1.2;font-weight:700}
+.people span{font-size:15px;color:var(--soft)}
+dialog #manage{margin-top:16px}
+dialog #share{margin-top:12px}
+dialog h3+p,dialog h3+.link{margin-top:6px}
+dialog p+.solid{margin-top:12px}
+
 section{margin-top:44px}
 .band{margin-left:-20px;margin-right:-20px;padding:40px 20px 34px}
 .band+.band{margin-top:0}
@@ -197,5 +209,5 @@ dialog form{margin-top:14px}
 .danger{color:var(--alert)}
 #toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 40px);background:#fff;color:#191919;padding:12px 16px;font-weight:600;z-index:5;box-shadow:0 6px 20px rgb(0 0 0/.5)}
 #toast:empty{display:none}
-@media (max-width:350px){#app{padding-left:14px;padding-right:14px}.scene,.band{margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}header{gap:8px;margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}header p{font-size:17px}.plate{font-size:22px}.plate.sx{font-size:16px}h2{font-size:29px}table{font-size:15px}thead th{font-size:12.500px;white-space:nowrap}th,td{padding-left:4px}th:first-child,td:first-child{width:22px;padding-left:5px}th:last-child,td:last-child{padding-right:5px}}
+@media (max-width:350px){.organize{width:calc(100% + 28px);margin:0 -14px;padding:8px 14px;font-size:15px}#app{padding-left:14px;padding-right:14px}.scene,.band{margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}header{gap:8px;margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}header p{font-size:17px}.plate{font-size:22px}.plate.sx{font-size:16px}h2{font-size:29px}table{font-size:15px}thead th{font-size:12.500px;white-space:nowrap}th,td{padding-left:4px}th:first-child,td:first-child{width:22px;padding-left:5px}th:last-child,td:last-child{padding-right:5px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

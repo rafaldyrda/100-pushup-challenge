@@ -39,6 +39,7 @@ create table if not exists private.sets (
 );
 -- Optional money pot. The app only tracks who is in; it never handles money.
 alter table private.players add column if not exists in_pot boolean not null default false;
+alter table private.players add column if not exists paid boolean not null default false;
 alter table private.challenge add column if not exists stake int not null default 100;
 -- Many challenges can run side by side. Each player belongs to one.
 alter table private.challenge drop constraint if exists challenge_id_check;
@@ -151,7 +152,7 @@ language sql stable as $$
                   case when p.id = p_me.id then s.reps else least(s.reps, c.goal - s.before) end)
                   order by s.created_at, s.id)
                 from today_sets s where s.player_id = p.id and (p.id = p_me.id or s.before < c.goal)), '[]'::json),
-       'rank', place.rank, 'pot', p.in_pot, 'pot_rank', case when p.in_pot then place.pot_rank end,
+       'rank', place.rank, 'pot', p.in_pot, 'paid', p.in_pot and p.paid, 'pot_rank', case when p.in_pot then place.pot_rank end,
        'done', coalesce(stat.done, 0), 'missed', coalesce(stat.missed, 0),
        'streak', coalesce(stat.streak, 0), 'total', coalesce(stat.total, 0),
        'days', coalesce(stat.days, '{}'::json)) order by p.created_at)
@@ -343,13 +344,57 @@ begin
   return private.board(v_me);
 end $$;
 
+create or replace function public.organizer_update_player(p_token text, p_player uuid, p_name text default null, p_paid boolean default null) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token); v_name text := regexp_replace(trim(p_name), '\s+', ' ', 'g');
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
+  perform 1 from private.challenge where id = v_me.challenge_id for update;
+  if v_name is not null then
+    if length(v_name) not between 1 and 20 then
+      return private.err('name', 'Pick a name with 1 to 20 characters.'); end if;
+    if exists (select 1 from private.players where challenge_id = v_me.challenge_id and lower(name) = lower(v_name) and id <> p_player) then
+      return private.err('used', 'Someone in this challenge already has that name.'); end if;
+  end if;
+  update private.players set name = coalesce(v_name, name), paid = coalesce(p_paid, paid)
+   where id = p_player and challenge_id = v_me.challenge_id;
+  if not found then return private.err('player', 'That player is no longer in the challenge.'); end if;
+  return private.board(private.whoami(p_token));
+end $$;
+
+create or replace function public.organizer_hand_over(p_token text, p_player uuid) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token);
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
+  if p_player = v_me.id or not exists (select 1 from private.players where id = p_player and challenge_id = v_me.challenge_id) then
+    return private.err('player', 'That player is no longer in the challenge.'); end if;
+  update private.players set is_organizer = false where id = v_me.id;
+  update private.players set is_organizer = true where id = p_player;
+  return private.board(private.whoami(p_token));
+end $$;
+
+-- A new code stops the old one from working. Players who already joined are not affected.
+create or replace function public.organizer_new_code(p_token text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token);
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
+  update private.challenge set invite_code = private.new_code() where id = v_me.challenge_id;
+  return private.board(v_me);
+end $$;
+
 revoke all on all functions in schema private from public;
 do $$
 declare f regprocedure;
 begin
   for f in select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname in ('join_challenge','create_challenge','sign_in','sign_out','get_board','log_set',
-      'undo_set','set_pot','organizer_set_day','organizer_reset_pin','organizer_remove_player')
+      'undo_set','set_pot','organizer_set_day','organizer_reset_pin','organizer_remove_player',
+      'organizer_update_player','organizer_hand_over','organizer_new_code')
   loop
     execute format('revoke all on function %s from public', f);
     execute format('grant execute on function %s to anon', f);
