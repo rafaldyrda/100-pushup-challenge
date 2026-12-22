@@ -46,20 +46,6 @@ const POLISH = {
   "Warning: one known side effect": "Uwaga: jeden skutek uboczny",
   "You'll need new T-shirts.": "Potrzebne będą nowe koszulki.",
   "The old ones may get tight around the chest and arms. We accept no responsibility for burst seams.": "Stare mogą zrobić się ciasne w klatce i ramionach. Za pęknięte szwy nie odpowiadamy.",
-  "Now, about your ego": "A teraz coś dla ego",
-  "Go on, enjoy it. You'll have earned it.": "Śmiało, ciesz się tym. To będzie zasłużone.",
-  "Bench-press muscle, no bench": "Mięśnie jak z ławki, tylko bez ławki",
-  "In an 8-week study, push-ups built chest and arm muscle as well as bench pressing the same load did.": "W ośmiotygodniowym badaniu pompki zbudowały mięśnie klatki i ramion równie dobrze jak wyciskanie na ławce z tym samym obciążeniem.",
-  "The pump is real": "Pompa działa naprawdę",
-  "After a hard set, extra blood rushes into the muscles you just worked, so they look bigger for a while. Mirrors are allowed.": "Po ciężkiej serii do pracujących mięśni napływa więcej krwi, więc przez chwilę wyglądają na większe. Lustro dozwolone.",
-  "You feel strong before you look it": "Siłę poczujesz, zanim ją zobaczysz",
-  "In the first weeks, your nerves get better at firing the muscle you already have. Sets that shook you on day 1 feel easier by day 20.": "W pierwszych tygodniach układ nerwowy uczy się lepiej używać mięśni, które już masz. Serie, po których pierwszego dnia trzęsły się ręce, dwudziestego idą lżej.",
-  "You carry yourself differently": "Inaczej się nosisz",
-  "Strength shows in how you walk into a room. In studies of young people, strength training raised their sense of self-worth.": "Siłę widać po tym, jak wchodzisz do pokoju. W badaniach z udziałem młodych ludzi trening siłowy podnosił poczucie własnej wartości.",
-  "You burn more fuel": "Spalasz więcej paliwa",
-  "Working muscles pull sugar out of your blood and use it for energy. Every set counts.": "Pracujące mięśnie pobierają cukier z krwi i zamieniają go w energię. Liczy się każda seria.",
-  "You'll always have an answer": "Zawsze masz odpowiedź",
-  "\"How many push-ups can you do?\" Most people change the subject. You'll just get down on the floor.": "„Ile zrobisz pompek?” Większość zmienia temat. Ty po prostu schodzisz na podłogę.",
   "Build a habit that sticks": "Zbuduj trwały nawyk",
   "In a London study, a new habit took 66 days on average to feel automatic. One month gets you nearly halfway, and a single missed day didn't set people back.": "W londyńskim badaniu nowy nawyk wchodził w krew średnio po 66 dniach. Miesiąc to prawie połowa drogi, a jeden opuszczony dzień nikogo nie cofał.",
   "Prove it to yourself": "Udowodnij to sobie",
@@ -182,7 +168,7 @@ const POLISH = {
   "Invite friends": "Zaproś znajomych",
   "Share the app link and this code:": "Wyślij link do aplikacji i ten kod:",
   "Share invite": "Wyślij zaproszenie",
-  "Join my 100 daily pushups challenge for all of {month}: {link}\nInvite code: {code}": "Dołącz do mojego wyzwania: 100 pompek dziennie przez cały {month}: {link}\nKod zaproszenia: {code}",
+  "Join my 100 Pushups a Day Challenge for all of {month}: {link}\nInvite code: {code}": "Dołącz do mojego wyzwania: 100 pompek dziennie przez cały {month}: {link}\nKod zaproszenia: {code}",
   "Other players see this. Use a nickname if you'd rather stay anonymous.": "Widzą to inni gracze. Jeśli wolisz anonimowość, wpisz pseudonim.",
   "Show": "Pokaż",
   "Hide": "Ukryj",
@@ -255,6 +241,9 @@ const POLISH = {
   "You can only take a rest day during the challenge.": "Dzień odpoczynku można wziąć tylko w trakcie wyzwania.",
   "You've already done your 100 today.": "Dzisiejsza setka jest już zrobiona.",
   "You've used all your rest days this month.": "Wszystkie dni odpoczynku w tym miesiącu są już wykorzystane.",
+  "How to do a proper push-up": "Jak poprawnie robić pompki",
+  "Video by THENX, in English.": "Film kanału THENX, po angielsku.",
+  "Open it on YouTube": "Otwórz w YouTube",
   "Sign out": "Wyloguj się",
 
   // Messages sent by the database
@@ -283,7 +272,7 @@ let lang = (() => {
   try { const saved = localStorage.getItem("hundo.lang"); if (saved === "pl" || saved === "en") return saved; } catch {}
   return /^pl\b/i.test(navigator.language || "") ? "pl" : "en";
 })();
-const pageTitle = () => document.title = lang === "pl" ? "Wyzwanie: 100 pompek dziennie" : "100 daily pushups challenge";
+const pageTitle = () => document.title = lang === "pl" ? "Wyzwanie: 100 pompek dziennie" : "100 Pushups a Day Challenge";
 document.documentElement.lang = lang; pageTitle();
 
 function setLang(next) {

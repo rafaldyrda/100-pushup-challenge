@@ -1,4 +1,4 @@
-# 100 daily pushups challenge
+# 100 Pushups a Day Challenge
 
 100 push-ups a day for a full month, with friends. Anyone can start a challenge for a calendar month and invite others with a code. It's a web app that installs to the home screen on iPhone and Android.
 
@@ -34,7 +34,7 @@ Put those two values in `config.js`. Both are meant to be public. **Never** put 
 - Days before someone joins count as missed, unless the organizer fixes them.
 
 ## Languages
-English and Polish. The app follows the phone's language, and players can switch on the sign-in screen or by tapping their name. To change a translation, edit `lang.js`.
+English and Polish. The app follows the phone's language, and players can switch on the sign-in screen or by using the flag menu. To change a translation, edit `lang.js`.
 
 ## Challenges
 Each challenge covers one calendar month and has its own invite code, players, standings and pot. Whoever starts it is the organizer. A phone is signed in to one challenge at a time. At most 30 new challenges can be started per day.

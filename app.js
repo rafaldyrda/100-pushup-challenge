@@ -71,18 +71,27 @@ function retry(message) {
 }
 
 // ---------- Language ----------
-const langSwitch = short => `<div class="langs" role="group" aria-label="${t("Language")}">${[["en", "English"], ["pl", "Polski"]].map(([code, name]) =>
-  `<button type="button" lang="${code}" data-lang="${code}" aria-pressed="${lang === code}"${short ? ` aria-label="${name}"` : ""}>${short ? code.toUpperCase() : name}</button>`).join("")}</div>`;
+// Flags are drawn, because Windows doesn't show flag emoji.
+const FLAGS = {
+  en: `<svg class="flag" viewBox="0 0 24 16" aria-hidden="true"><path fill="#fff" d="M0 0h24v16H0z"/><path stroke="#c8203a" stroke-width="1.6" d="M0 .8h24M0 4h24M0 7.200h24M0 10.400h24M0 13.600h24"/><path fill="#2a3f7a" d="M0 0h11v8H0z"/><path stroke="#fff" stroke-width="1" stroke-dasharray="1 1.600" d="M1.300 1.700h9M1.300 4h9M1.300 6.300h9"/></svg>`,
+  pl: `<svg class="flag" viewBox="0 0 24 16" aria-hidden="true"><path fill="#fff" d="M0 0h24v8H0z"/><path fill="#dc143c" d="M0 8h24v8H0z"/></svg>`
+};
+const LANGS = [["en", "English"], ["pl", "Polski"]];
+const langSwitch = short => `<details class="langs"><summary aria-label="${t("Language")}: ${LANGS.find(x => x[0] === lang)[1]}">${FLAGS[lang]}<span>${short ? lang.toUpperCase() : LANGS.find(x => x[0] === lang)[1]}</span></summary>
+  <div>${LANGS.map(([code, name]) => `<button type="button" lang="${code}" data-lang="${code}" aria-pressed="${lang === code}">${FLAGS[code]}<span>${name}</span></button>`).join("")}</div></details>`;
 function wireLang(root, redraw) {
   root.querySelectorAll("[data-lang]").forEach(b => b.onclick = () => { setLang(b.dataset.lang); redraw(); });
 }
+const closeLangs = keep => document.querySelectorAll(".langs[open]").forEach(d => { if (d !== keep) d.open = false; });
+document.addEventListener("click", e => closeLangs(e.target.closest?.(".langs")));
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeLangs(); });
 
 // ---------- Landing page, sign in, join, start ----------
 let invite = "";      // code from an invite link
 const monthName = (d, zone = "UTC") => { const m = new Date(d + "T00:00Z").toLocaleDateString(lang, { month: "long", timeZone: zone }); return m[0].toUpperCase() + m.slice(1); };
 const brand = () => {
-  const [a, b, c] = lang === "pl" ? ["Wyzwanie:", "100 pompek", "dziennie"] : ["100 daily", "pushups", "challenge"];
-  return `<h1 class="brand"><span>${a}</span> <span class="slab">${b}</span> <span>${c}</span></h1>`;
+  const lines = lang === "pl" ? ["Wyzwanie:", "*100 pompek", "dziennie"] : ["*100 Pushups", "a Day", "Challenge"];   // * = lime slab
+  return `<h1 class="brand">${lines.map(x => x[0] === "*" ? `<span class="slab">${x.slice(1)}</span>` : `<span>${x}</span>`).join(" ")}</h1>`;
 };
 
 function route() {
@@ -130,14 +139,6 @@ function landing() {
     ["Build a habit that sticks", "In a London study, a new habit took 66 days on average to feel automatic. One month gets you nearly halfway, and a single missed day didn't set people back."],
     ["Prove it to yourself", "Keep one promise to yourself for a whole month, and the next one gets easier to believe."]
   ];
-  const ego = [
-    ["Bench-press muscle, no bench", "In an 8-week study, push-ups built chest and arm muscle as well as bench pressing the same load did."],
-    ["The pump is real", "After a hard set, extra blood rushes into the muscles you just worked, so they look bigger for a while. Mirrors are allowed."],
-    ["You feel strong before you look it", "In the first weeks, your nerves get better at firing the muscle you already have. Sets that shook you on day 1 feel easier by day 20."],
-    ["You carry yourself differently", "Strength shows in how you walk into a room. In studies of young people, strength training raised their sense of self-worth."],
-    ["You burn more fuel", "Working muscles pull sugar out of your blood and use it for energy. Every set counts."],
-    ["You'll always have an answer", "\"How many push-ups can you do?\" Most people change the subject. You'll just get down on the floor."]
-  ];
   const doubts = [
     ["I can't do 10 in a row.", "Then do sets of 3 or 5. You can start on your knees or with your hands on a bench. Just agree with your group on what counts."],
     ["Isn't 100 a day a lot?", "It's real work, and that's the point. Spread it out. If your muscles are wrecked, take one of your 3 rest days. Missing a day doesn't knock you out either."],
@@ -165,13 +166,9 @@ function landing() {
       <ul class="split">${day.map(([n, when]) => `<li><b>${n}</b><span style="--w:${n * 5}%">${t(when)}</span></li>`).join("")}<li class="sum"><b>100</b><span>${t("Done. No gym needed.")}</span></li></ul></section>
 
     <section class="band white"><h2>${t("What you get out of it")}</h2>
-      <dl class="rules">${gains.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl></section>
-
-    <section><h2>${t("Now, about your ego")}</h2>
-      <p class="lead-in">${t("Go on, enjoy it. You'll have earned it.")}</p>
-      <dl class="rules dark">${ego.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>
+      <dl class="rules">${gains.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>
       <div class="warning"><h3>${t("Warning: one known side effect")}</h3><p><b>${t("You'll need new T-shirts.")}</b> ${t("The old ones may get tight around the chest and arms. We accept no responsibility for burst seams.")}</p></div>
-      <p class="proof">${t("Sources:")} ${link("https://pmc.ncbi.nlm.nih.gov/articles/PMC6484614", "JAMA Network Open 2019")}, ${link("https://pubmed.ncbi.nlm.nih.gov/35228201/", "British Journal of Sports Medicine 2022")}, ${link("https://pubmed.ncbi.nlm.nih.gov/29800984/", "JAMA Psychiatry 2018")}, ${link("https://www.ucl.ac.uk/news/2009/aug/how-long-does-it-take-form-habit", "UCL 2009")}, ${link("https://pubmed.ncbi.nlm.nih.gov/29541130/", "Journal of Exercise Science & Fitness 2017")}, ${link("https://pmc.ncbi.nlm.nih.gov/articles/PMC6609926", "Sports Medicine Open 2019")}. ${t("The heart and longevity studies show a link, not a guarantee, and none of them tested this challenge.")}</p></section>
+      <p class="proof">${t("Sources:")} ${link("https://pmc.ncbi.nlm.nih.gov/articles/PMC6484614", "JAMA Network Open 2019")}, ${link("https://pubmed.ncbi.nlm.nih.gov/35228201/", "British Journal of Sports Medicine 2022")}, ${link("https://pubmed.ncbi.nlm.nih.gov/29800984/", "JAMA Psychiatry 2018")}, ${link("https://www.ucl.ac.uk/news/2009/aug/how-long-does-it-take-form-habit", "UCL 2009")}. ${t("The heart and longevity studies show a link, not a guarantee, and none of them tested this challenge.")}</p></section>
 
     <section><h2>${t("How it works")}</h2>${rulesList()}${buttons}</section>
 
@@ -318,6 +315,7 @@ function home() {
     <p class="clock quiet">${timeLeft()}</p>
     <div class="plates">${[10, 20, 25].map(r => `<button class="plate ${cls(r)}" data-reps="${r}" aria-label="${t("Add {n} push-ups", { n: r })}">+${r}</button>`).join("")}<button class="plate sx" id="other">${t("Other")}</button></div>
     <div class="undo quiet">${last ? `<span>${t("Last set: {n}", { n: num(last.reps) })}</span><button class="link" id="undo">${t("Undo")}</button>` : `<span>${t("Tap a plate after each set.")}</span>`}</div>
+    <button class="howto" id="howto"><i aria-hidden="true"></i>${t("How to do a proper push-up")}</button>
     ${during && total < c.goal ? resting
       ? `<p class="banner resting">${t("Rest day. Today counts as completed. Do 100 anyway and you get the rest day back.")} <button class="link" id="rest">${t("Cancel rest day")}</button></p>`
       : `<div class="rest"><button class="outline" id="rest" ${restLeft > 0 ? "" : "disabled"}>${t("Rest day")}</button><span class="quiet">${t("For real muscle pain. {n} of {all} left this month.", { n: Math.max(0, restLeft), all: c.rest_days })}</span></div>` : ""}
@@ -341,6 +339,7 @@ function home() {
   Athlete.show(false);
   wireLang(app, home);
   $("#rules").onclick = openRules;
+  if ($("#howto")) $("#howto").onclick = openVideo;
   if ($("#rest")) $("#rest").onclick = () => {
     if (resting) return change("set_rest", { p_on: false }, t("Rest day cancelled"));
     if (confirm(t("Take a rest day today? It counts as a completed day. You have {n} left this month.", { n: restLeft }))) change("set_rest", { p_on: true }, t("Rest well. Today counts as completed."));
@@ -426,6 +425,14 @@ function openOther() {
   });
 }
 
+// The player loads only when asked for, and is removed on closing so the sound stops.
+const VIDEO = "ZYuocE5AMgU";
+function openVideo() {
+  open(t("How to do a proper push-up"), `<div class="video"><iframe src="https://www.youtube-nocookie.com/embed/${VIDEO}?rel=0&playsinline=1&hl=${lang}" title="${t("How to do a proper push-up")}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+    <p class="quiet">${t("Video by THENX, in English.")} <a href="https://www.youtube.com/watch?v=${VIDEO}" target="_blank" rel="noopener">${t("Open it on YouTube")}</a></p>`);
+}
+sheet.addEventListener("close", () => $("iframe", sheet)?.remove());
+
 function openRules() {
   open(t("The rules"), rulesList());
   sheet.scrollTop = 0;
@@ -478,7 +485,7 @@ function openAdmin() {
   sheet.scrollTop = 0;
   sheet.querySelectorAll("[data-player]").forEach(b => b.onclick = () => openPlayer(b.dataset.player));
   $("#share").onclick = async () => {
-    const text = t("Join my 100 daily pushups challenge for all of {month}: {link}\nInvite code: {code}", { month: monthName(c.start), link, code: c.invite_code });
+    const text = t("Join my 100 Pushups a Day Challenge for all of {month}: {link}\nInvite code: {code}", { month: monthName(c.start), link, code: c.invite_code });
     try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); toast(t("Invite copied")); } }
     catch (e) { if (e.name !== "AbortError") toast(t("Couldn't share. Copy the code instead.")); }
   };
