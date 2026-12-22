@@ -349,6 +349,45 @@ begin
   return private.board(v_me);
 end $$;
 
+-- Players can change their own name and password.
+create or replace function public.change_name(p_token text, p_name text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token); v_name text := regexp_replace(trim(coalesce(p_name, '')), '\s+', ' ', 'g');
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if length(v_name) not between 1 and 20 then
+    return private.err('name', 'Pick a name with 1 to 20 characters.'); end if;
+  perform 1 from private.challenge where id = v_me.challenge_id for update;  -- one name change at a time
+  if exists (select 1 from private.players where challenge_id = v_me.challenge_id and lower(name) = lower(v_name) and id <> v_me.id) then
+    return private.err('used', 'Someone in this challenge already has that name.'); end if;
+  update private.players set name = v_name where id = v_me.id;
+  return private.board(v_me);
+end $$;
+
+-- Needs the current password, and wrong tries count towards the same lock as signing in.
+create or replace function public.change_password(p_token text, p_old text, p_new text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token);
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  select * into v_me from private.players where id = v_me.id for update;
+  if char_length(coalesce(p_new, '')) < 6 or octet_length(p_new) > 72 then
+    return private.err('pin', 'Use a password with at least 6 characters.'); end if;
+  if v_me.locked_until > private.clock() then
+    return private.err('locked', 'Too many wrong tries. Wait 15 minutes, or ask your organizer to reset your password.'); end if;
+  if v_me.pin_hash <> extensions.crypt(coalesce(p_old, ''), v_me.pin_hash) then
+    update private.players set
+      failed = case when failed >= 4 then 0 else failed + 1 end,
+      locked_until = case when failed >= 4 then private.clock() + interval '15 minutes' end
+    where id = v_me.id;
+    return private.err('old', 'Your current password isn''t right.');
+  end if;
+  update private.players set pin_hash = extensions.crypt(p_new, extensions.gen_salt('bf', 10)), failed = 0, locked_until = null
+   where id = v_me.id;
+  delete from private.sessions where player_id = v_me.id and token_hash <> private.hash_token(p_token);
+  return private.board(v_me);
+end $$;
+
 -- ---------- Organizer only ----------
 create or replace function public.organizer_set_day(p_token text, p_player uuid, p_day date, p_total int) returns json
 language plpgsql security definer set search_path = '' as $$
@@ -622,7 +661,7 @@ begin
     where n.nspname = 'public' and p.proname in ('join_challenge','create_challenge','sign_in','sign_out','get_board','log_set',
       'undo_set','set_pot','set_rest','organizer_set_day','organizer_reset_pin','organizer_remove_player',
       'organizer_update_player','organizer_hand_over','organizer_new_code','organizer_remove_from_pot',
-      'get_reminders','set_reminders')
+      'get_reminders','set_reminders','change_name','change_password')
   loop
     execute format('revoke all on function %s from public', f);
     execute format('grant execute on function %s to anon', f);

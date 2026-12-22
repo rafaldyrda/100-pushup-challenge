@@ -247,7 +247,7 @@ function gate(mode, message = "", askCode = false) {
 }
 
 // Which field a problem belongs to, so the message can sit right under it.
-const FIELD = { code: "code", name: "name", taken: "name", used: "name", pin: "pin", month: "month", reps: "total" };
+const FIELD = { code: "code", name: "name", taken: "name", used: "name", pin: "pin", old: "old", month: "month", reps: "total" };
 function showError(form, err) {
   const input = form.elements[FIELD[err.code]], text = err.message || t("Something went wrong. Try again.");
   if (!input) { $(".error", form).textContent = text; return; }
@@ -753,11 +753,16 @@ function openMenu() {
   const me = board.players.find(p => p.id === board.me);
   open(me.name, `
     ${me.organizer ? `<button class="solid" id="manage">${t("Manage challenge")}</button>` : ""}
+    <h3>${t("Your account")}</h3>
+    <ul class="people"><li><button id="myname"><b>${t("Change your name")}</b><span>${esc(me.name)}</span></button></li>
+      <li><button id="mypassword"><b>${t("Change your password")}</b><span>${t("You'll need your current one.")}</span></button></li></ul>
     <h3>${t("Language")}</h3>${langSwitch()}
     <p class="quiet" style="margin-top:20px">${t("Your day ends at midnight, {tz} time.", { tz: esc(me.tz.replace(/_/g, " ")) })}</p>
     <p style="margin-top:14px"><button class="link danger" id="out">${t("Sign out")}</button></p>`);
   wireLang(sheet, () => { home(); openMenu(); });
   if ($("#manage", sheet)) $("#manage", sheet).onclick = openAdmin;
+  $("#myname").onclick = openMyName;
+  $("#mypassword").onclick = openMyPassword;
   $("#out").onclick = async () => {
     const token = store.get(); store.set(null); board = null; reminders = null; photos = photosFor = null; version++; shown = 0; sheet.close(); landing(); scrollTo(0, 0);
     try {   // this phone shouldn't be reminded any more
@@ -766,6 +771,31 @@ function openMenu() {
     } catch {}
     try { await call("sign_out", { p_token: token }); } catch {}
   };
+}
+
+function openMyName() {
+  const me = board.players.find(p => p.id === board.me);
+  open(t("Change your name"), `<button class="link" id="back">${t("Back")}</button>
+    <form novalidate><label>${t("Name / username")}<small>${t("Everyone in the challenge sees it, and you'll sign in with it from now on.")}</small><input name="name" maxlength="20" value="${esc(me.name)}" autocomplete="username" autocapitalize="words" spellcheck="false" required></label>
+      <p class="error" role="alert"></p><button class="solid">${t("Save name")}</button></form>`);
+  $("#back").onclick = openMenu;
+  onSubmit($("form", sheet), f => manage("change_name", { p_name: f.name }, t("Name saved")));
+}
+
+function openMyPassword() {
+  const me = board.players.find(p => p.id === board.me);
+  const field = (name, label, note, auto) => `<label>${label}${note ? `<small>${note}</small>` : ""}<input name="${name}" type="password" maxlength="72" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="${auto}" required></label>`;
+  open(t("Change your password"), `<button class="link" id="back">${t("Back")}</button>
+    <form novalidate><input name="username" value="${esc(me.name)}" autocomplete="username" hidden>
+      ${field("old", t("Current password"), "", "current-password")}
+      ${field("pin", t("New password"), t("At least 6 characters. Don't reuse one from another account."), "new-password")}
+      <label class="pot-choice"><input type="checkbox" id="peek"><span><b>${t("Show passwords")}</b></span></label>
+      <p class="error" role="alert"></p><button class="solid">${t("Save password")}</button></form>
+    <p class="quiet" style="margin-top:14px">${t("This signs you out on your other phones. Forgot your current password? Your organizer can reset it.")}</p>`);
+  const form = $("form", sheet);
+  $("#back").onclick = openMenu;
+  $("#peek").onchange = e => ["old", "pin"].forEach(n => form.elements[n].type = e.target.checked ? "text" : "password");
+  onSubmit(form, f => manage("change_password", { p_old: f.old, p_new: f.pin }, t("Password changed")));
 }
 
 // ---------- Organizer ----------
