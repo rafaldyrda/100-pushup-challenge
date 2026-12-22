@@ -53,7 +53,7 @@ drop index if exists private.players_name;
 drop index if exists private.one_organizer;
 create unique index if not exists players_name_each on private.players (challenge_id, lower(name));
 create unique index if not exists organizer_each on private.players (challenge_id) where is_organizer;
--- Rest days: a few per month. A rest day is not missed and keeps the streak, but is not a completed day.
+-- Rest days: a few per month. A rest day counts as a completed day, like doing 100.
 alter table private.challenge add column if not exists rest_days int not null default 3;
 create table if not exists private.rests (
   player_id uuid not null references private.players on delete cascade,
@@ -127,10 +127,10 @@ language sql stable as $$
   lost as (select id, max(day) as day from cal cross join c where closed and total < c.goal and not rested group by id),
   stat as (
     select cal.id,
-      count(*) filter (where total >= c.goal)::int as done,
+      count(*) filter (where total >= c.goal or rested)::int as done,
       count(*) filter (where closed and total < c.goal and not rested)::int as missed,
       coalesce(json_agg(cal.day order by cal.day) filter (where rested), '[]'::json) as rests,
-      count(*) filter (where total >= c.goal and (lost.day is null or cal.day > lost.day))::int as streak,
+      count(*) filter (where (total >= c.goal or rested) and (lost.day is null or cal.day > lost.day))::int as streak,
       sum(least(total, c.goal))::int as total,
       sum(greatest(total - c.goal, 0))::int as extra,
       json_object_agg(cal.day, least(total, c.goal)) as days

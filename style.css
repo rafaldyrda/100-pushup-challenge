@@ -7,7 +7,7 @@
 @font-face{font-family:Kanit;font-weight:700;font-style:normal;src:url(fonts/kanit-latin-ext-700-normal.woff2) format("woff2");font-display:swap;unicode-range:U+0100-02BA,U+1E00-1E9F,U+2C60-2C7F}
 @font-face{font-family:Kanit;font-weight:800;font-style:italic;src:url(fonts/kanit-latin-800-italic.woff2) format("woff2");font-display:swap}
 @font-face{font-family:Kanit;font-weight:800;font-style:italic;src:url(fonts/kanit-latin-ext-800-italic.woff2) format("woff2");font-display:swap;unicode-range:U+0100-02BA,U+1E00-1E9F,U+2C60-2C7F}
-:root{--ink:#191919;--mat:#2a2a2a;--groove:#4a4a4a;--text:#fff;--soft:#c4c4c4;--line:#444;--lime:#d7ff00;--miss:#ff5c4d;--alert:#ff9086;color-scheme:dark}
+:root{--ink:#191919;--mat:#2a2a2a;--groove:#4a4a4a;--text:#fff;--soft:#c4c4c4;--line:#444;--lime:#d7ff00;--miss:#ff5c4d;--alert:#ff9086;--rest:#35b8ff;color-scheme:dark}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;background:var(--ink)}
 body{margin:0;background:var(--ink);color:var(--text);font:400 17px/1.45 Kanit,system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-x:hidden}
@@ -86,7 +86,7 @@ background:radial-gradient(circle,transparent 57%,rgb(0 0 0/.6) 58% 60%,transpar
 .banner .link{display:block;padding-bottom:4px}
 .rest .outline{flex:none;min-height:48px;padding:6px 16px;background:none;border-width:2px;font-size:16px;cursor:pointer}
 .rest .outline:disabled{border-color:#777;color:#999;cursor:default}
-.race b small{font-size:15px;font-weight:600;font-style:normal;color:var(--soft)}
+.race b small{font-size:15px;font-weight:600;font-style:normal;color:var(--rest)}
 .banner{margin-top:14px;padding:14px 16px;background:var(--mat);border-left:6px solid var(--lime);font-size:15px;text-align:left}
 .banner b{display:block;margin-top:4px;font-weight:600;color:var(--lime)}
 
@@ -115,7 +115,10 @@ td:nth-child(3){font-weight:800;font-style:italic;font-size:26px;line-height:1}
 .squares i{height:24px;background:linear-gradient(to top,#a3a3a3 var(--p,0%),var(--mat) 0)}
 .squares i.full{background:var(--lime)}
 .squares i.miss{background:linear-gradient(to top,var(--miss) var(--p,0%),transparent 0);box-shadow:inset 0 0 0 1.500px var(--miss)}
-.squares i.rested{background:repeating-linear-gradient(-45deg,#fff 0 2px,#6a6a6a 2px 5px)}
+.squares i.rested{background:var(--rest)}
+.ring.resting line{stroke:var(--rest)}
+.bar.resting{background:var(--rest)}
+.banner.resting{border-color:var(--rest)}
 .squares i.now{outline:2px solid #fff;outline-offset:1px}
 .scale{display:grid;grid-template-columns:repeat(var(--n,31),1fr);gap:2px;font-size:13px;color:var(--soft);margin-bottom:-11px}
 .scale span{white-space:nowrap}

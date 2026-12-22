@@ -101,10 +101,10 @@ addEventListener("hashchange", route);
 const RULES = [
   ["100 a day", "Do them in one go or in small sets. Log each set with one tap."],
   ["Midnight is the deadline", "Your day runs midnight to midnight, in your own time zone."],
-  ["3 rest days a month", "In real muscle pain? Tap Rest day. It isn't a missed day and your streak survives, but it doesn't count as a completed day either."],
+  ["3 rest days a month", "In real muscle pain? Tap Rest day. It counts as a completed day, just like doing 100, and shows in its own color."],
   ["Missed a day? Keep going", "The day shows as missed and your streak restarts, but you stay in."],
   ["Extras stay private", "100 is all you need. Nobody sees how many more you did. They only break a tie at the end."],
-  ["Most days wins", "Whoever hits 100 on the most days that month wins the challenge."]
+  ["Most days wins", "Whoever has the most completed days that month wins the challenge. Rest days count."]
 ];
 const rulesList = () => `<dl class="rules dark">${RULES.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>`;
 
@@ -311,7 +311,7 @@ function home() {
   app.innerHTML = `
   <div class="scene">${GYM}<header><p>${before ? t("Starts {day}", { day: niceDay(c.start) }) : after ? t("Challenge finished") : t("Day {n} of {length}", { n, length })}</p>${langSwitch(true)}<button class="link" id="menu">${esc(me.name)}</button></header>${me.organizer ? `<button class="organize" id="admin"><span>${t("You're the organizer")}</span><b>${t("Manage challenge")}</b></button>` : ""}
   ${after ? finish(order, me) : `
-    <div class="ring${total >= c.goal ? " complete" : ""}"><svg viewBox="0 0 200 200" aria-hidden="true"><circle class="disc" cx="100" cy="100" r="98"/><circle class="hub" cx="100" cy="100" r="73"/>${ring}</svg>
+    <div class="ring${total >= c.goal ? " complete" : resting ? " resting" : ""}"><svg viewBox="0 0 200 200" aria-hidden="true"><circle class="disc" cx="100" cy="100" r="98"/><circle class="hub" cx="100" cy="100" r="73"/>${ring}</svg>
       <div class="count"><strong class="${total > 999 ? "long" : ""}">${num(total)}</strong><span>${total > c.goal ? t("Done, {n} extra", { n: num(total - c.goal) }) : total === c.goal ? t("Done for today") : resting ? t("Rest day") : t("{n} to go", { n: c.goal - total })}</span></div></div>`}
     ${Athlete.svg}</div>
   ${after ? "" : `<div class="day">
@@ -319,18 +319,18 @@ function home() {
     <div class="plates">${[10, 20, 25].map(r => `<button class="plate ${cls(r)}" data-reps="${r}" aria-label="${t("Add {n} push-ups", { n: r })}">+${r}</button>`).join("")}<button class="plate sx" id="other">${t("Other")}</button></div>
     <div class="undo quiet">${last ? `<span>${t("Last set: {n}", { n: num(last.reps) })}</span><button class="link" id="undo">${t("Undo")}</button>` : `<span>${t("Tap a plate after each set.")}</span>`}</div>
     ${during && total < c.goal ? resting
-      ? `<p class="banner">${t("Rest day. Your streak is safe. Do 100 anyway and you get the rest day back.")} <button class="link" id="rest">${t("Cancel rest day")}</button></p>`
+      ? `<p class="banner resting">${t("Rest day. Today counts as completed. Do 100 anyway and you get the rest day back.")} <button class="link" id="rest">${t("Cancel rest day")}</button></p>`
       : `<div class="rest"><button class="outline" id="rest" ${restLeft > 0 ? "" : "disabled"}>${t("Rest day")}</button><span class="quiet">${t("For real muscle pain. {n} of {all} left this month.", { n: Math.max(0, restLeft), all: c.rest_days })}</span></div>` : ""}
     ${total >= c.goal && !before ? `<p class="banner">${t("100 is all you need. Extra push-ups are private and only count if there's a tie at the end.")}${board.my_extra ? ` <b>${t("Your extras this month: {n}", { n: num(board.my_extra) })}</b>` : ""}</p>` : ""}
     ${before ? `<p class="banner">${t("You can practice now. Scoring starts on {day}, when everyone goes back to zero.", { day: niceDay(c.start) })}</p>` : ""}
   </div>
   <section><h2>${t("Today's race")}</h2><ol class="race">${race.map(p => `
     <li class="${p.id === me.id ? "me" : ""}"><div class="top"><span class="name">${esc(p.name)}${p.id === me.id ? " " + t("(you)") : ""}</span><b>${p.t < c.goal && p.rests.includes(p.today) ? `<small>${t("Rest day")}</small> ` : ""}${num(p.t)}${p.t >= c.goal ? check() : ""}</b></div>
-    <div class="bar" aria-hidden="true">${bar(p.sets, c.goal)}</div></li>`).join("")}</ol></section>`}
+    <div class="bar${p.t < c.goal && p.rests.includes(p.today) ? " resting" : ""}" aria-hidden="true">${bar(p.sets, c.goal)}</div></li>`).join("")}</ol></section>`}
   <section class="band white"><h2>${t("{month} standings", { month: monthName(c.start) })}</h2>
     <table><thead><tr><th><span aria-label="${t("Rank")}"></span></th>${["Player", "Days", "Streak", "Missed"].map(h => `<th>${t(h)}</th>`).join("")}</tr></thead><tbody>${order.map(p => {
       return `<tr class="${p.id === me.id ? "me " : ""}${p.rank === 1 && p.done ? "lead" : ""}"><td>${p.rank}</td><th scope="row">${esc(p.name)}</th><td>${p.done}</td><td>${p.streak}</td><td>${p.missed}</td></tr>`; }).join("")}</tbody></table>
-    <p class="quiet" style="margin-top:10px">${t("Most days at {goal} wins. If it's a tie at the end, extra push-ups decide.", { goal: c.goal })}</p></section>
+    <p class="quiet" style="margin-top:10px">${t("Most completed days wins, and rest days count. If it's a tie at the end, extra push-ups decide.")}</p></section>
   ${potSection(c, me, after)}
   <section><h2>${t("The month")}</h2><div class="months">
     <div class="scale" style="--n:${length}" aria-hidden="true">${[1, 8, 15, 22, 29].filter(d => d <= length).map(d => `<span style="grid-column:${d}">${d}</span>`).join("")}</div>
@@ -343,7 +343,7 @@ function home() {
   $("#rules").onclick = openRules;
   if ($("#rest")) $("#rest").onclick = () => {
     if (resting) return change("set_rest", { p_on: false }, t("Rest day cancelled"));
-    if (confirm(t("Take a rest day today? You have {n} left. It won't count as missed, but it won't count as a completed day either.", { n: restLeft }))) change("set_rest", { p_on: true }, t("Rest well. Your streak is safe."));
+    if (confirm(t("Take a rest day today? It counts as a completed day. You have {n} left this month.", { n: restLeft }))) change("set_rest", { p_on: true }, t("Rest well. Today counts as completed."));
   };
   $("#menu").onclick = openMenu;
   if ($("#admin")) $("#admin").onclick = openAdmin;
