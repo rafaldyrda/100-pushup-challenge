@@ -134,8 +134,13 @@ function landing() {
   ];
   const gains = [
     ["You will look better", "Work your chest, shoulders and arms every day and they start to show it. You stand taller, too."],
+    ["You will become more attractive", "When people rated photos of men's bodies, how strong a man looked explained over 70% of how attractive they found him. Looking strong gets you noticed."],
+    ["You will look good with your shirt off", "Chest, shoulders, triceps: exactly what push-ups train, and exactly what shows when the shirt comes off."],
     ["You will feel better", "More energy, a clearer head, and the pride of having your 100 done while others are still talking about it. Across 33 clinical trials, strength training even eased symptoms of depression."],
     ["You will get stronger", "Push-ups hit your chest, shoulders, arms and core at the same time. All you need is a floor, and you have one."],
+    ["You will walk in with more confidence", "You did your 100 today. Most people in the room didn't. You know it, and you'll carry yourself like it."],
+    ["You will earn respect", "Anyone can say they work out. Your friends will see the days you showed up. Finish the month and nobody can call you all talk."],
+    ["You will have better blood flow", "Across 23 clinical trials, strength training helped blood vessels open wider. Good blood flow matters everywhere in a man's body. Yes, there too."],
     ["You will take care of your heart", "Researchers followed 1,104 firefighters for 10 years. Men who could do more than 40 push-ups had far fewer heart problems than men who managed fewer than 10. How many can you do?"],
     ["You will stack the odds of a longer life", "Regular strength exercise is linked to a 10 to 17% lower risk of early death, heart disease and diabetes."],
     ["You will build a habit that sticks", "In a London study, a new habit took 66 days on average to feel automatic. One month gets you nearly halfway, and a single missed day didn't set people back."],
@@ -170,7 +175,7 @@ function landing() {
     <section class="band white"><h2>${t("What you get out of it")}</h2>
       <dl class="rules">${gains.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>
       <div class="warning"><h3>${t("Warning: one known side effect")}</h3><p><b>${t("You'll need new T-shirts.")}</b> ${t("The old ones may get tight around the chest and arms. We accept no responsibility for burst seams.")}</p></div>
-      <p class="proof">${t("Sources:")} ${link("https://pmc.ncbi.nlm.nih.gov/articles/PMC6484614", "JAMA Network Open 2019")}, ${link("https://pubmed.ncbi.nlm.nih.gov/35228201/", "British Journal of Sports Medicine 2022")}, ${link("https://pubmed.ncbi.nlm.nih.gov/29800984/", "JAMA Psychiatry 2018")}, ${link("https://www.ucl.ac.uk/news/2009/aug/how-long-does-it-take-form-habit", "UCL 2009")}. ${t("The heart and longevity studies show a link, not a guarantee, and none of them tested this challenge.")}</p></section>
+      <p class="proof">${t("Sources:")} ${link("https://pmc.ncbi.nlm.nih.gov/articles/PMC6484614", "JAMA Network Open 2019")}, ${link("https://pubmed.ncbi.nlm.nih.gov/35228201/", "British Journal of Sports Medicine 2022")}, ${link("https://pubmed.ncbi.nlm.nih.gov/29800984/", "JAMA Psychiatry 2018")}, ${link("https://www.ucl.ac.uk/news/2009/aug/how-long-does-it-take-form-habit", "UCL 2009")}, ${link("https://pmc.ncbi.nlm.nih.gov/articles/PMC5745404", "Proceedings of the Royal Society B 2017")}, ${link("https://pubmed.ncbi.nlm.nih.gov/34399984/", "Atherosclerosis 2021")}. ${t("The heart, longevity and attractiveness studies show a link, not a guarantee, and none of them tested this challenge.")}</p></section>
 
     <section><h2>${t("How it works")}</h2>${rulesList()}${buttons}</section>
 
