@@ -133,18 +133,17 @@ function landing() {
     [20, "after work"], [20, "before dinner"], [20, "before bed"]
   ];
   const gains = [
-    ["You will look better", "Work your chest, shoulders and arms every day and they start to show it. You stand taller, too."],
     ["You will become more attractive", "When people rated photos of men's bodies, how strong a man looked explained over 70% of how attractive they found him. Looking strong gets you noticed."],
-    ["You will look good with your shirt off", "Chest, shoulders, triceps: exactly what push-ups train, and exactly what shows when the shirt comes off."],
-    ["You will feel better", "More energy, a clearer head, and the pride of having your 100 done while others are still talking about it. Across 33 clinical trials, strength training even eased symptoms of depression."],
-    ["You will get stronger", "Push-ups hit your chest, shoulders, arms and core at the same time. All you need is a floor, and you have one."],
-    ["You will walk in with more confidence", "You did your 100 today. Most people in the room didn't. You know it, and you'll carry yourself like it."],
-    ["You will earn respect", "Anyone can say they work out. Your friends will see the days you showed up. Finish the month and nobody can call you all talk."],
     ["You will have better blood flow", "Across 23 clinical trials, strength training helped blood vessels open wider. Good blood flow matters everywhere in a man's body. Yes, there too."],
-    ["You will take care of your heart", "Researchers followed 1,104 firefighters for 10 years. Men who could do more than 40 push-ups had far fewer heart problems than men who managed fewer than 10. How many can you do?"],
+    ["You will look good with your shirt off", "Chest, shoulders, triceps: exactly what push-ups train, and exactly what shows when the shirt comes off."],
+    ["You will walk in with more confidence", "You did your 100 today. Most people in the room didn't. You know it, and you'll carry yourself like it."],
+    ["You will get stronger", "Push-ups hit your chest, shoulders, arms and core at the same time. All you need is a floor, and you have one."],
+    ["You will earn respect", "Anyone can say they work out. Your friends will see the days you showed up. Finish the month and nobody can call you all talk."],
+    ["You will feel better", "More energy, a clearer head, and the pride of having your 100 done while others are still talking about it. Across 33 clinical trials, strength training even eased symptoms of depression."],
     ["You will stack the odds of a longer life", "Regular strength exercise is linked to a 10 to 17% lower risk of early death, heart disease and diabetes."],
-    ["You will build a habit that sticks", "In a London study, a new habit took 66 days on average to feel automatic. One month gets you nearly halfway, and a single missed day didn't set people back."],
-    ["You will prove you can do it", "Keep one promise to yourself for a whole month. Then try telling yourself you can't."]
+    ["You will take care of your heart", "Researchers followed 1,104 firefighters for 10 years. Men who could do more than 40 push-ups had far fewer heart problems than men who managed fewer than 10. How many can you do?"],
+    ["You will prove you can do it", "Keep one promise to yourself for a whole month. Then try telling yourself you can't."],
+    ["You will build a habit that sticks", "In a London study, a new habit took 66 days on average to feel automatic. One month gets you nearly halfway, and a single missed day didn't set people back."]
   ];
   const doubts = [
     ["I can't do 10 in a row.", "Then do 3. Rest. Do 3 more. Start on your knees or with your hands on a bench if you have to. Just agree with your group on what counts."],

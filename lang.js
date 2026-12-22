@@ -48,8 +48,6 @@ const POLISH = {
   "Anyone can say they work out. Your friends will see the days you showed up. Finish the month and nobody can call you all talk.": "Każdy może mówić, że ćwiczy. Znajomi zobaczą, w które dni naprawdę dajesz radę. Skończ miesiąc, a nikt nie powie, że tylko gadasz.",
   "You will have better blood flow": "Będziesz mieć lepsze krążenie",
   "Across 23 clinical trials, strength training helped blood vessels open wider. Good blood flow matters everywhere in a man's body. Yes, there too.": "W 23 badaniach klinicznych trening siłowy sprawiał, że naczynia krwionośne lepiej się rozszerzały. Dobre krążenie przydaje się w całym męskim ciele. Tak, tam też.",
-  "You will look better": "Będziesz lepiej wyglądać",
-  "Work your chest, shoulders and arms every day and they start to show it. You stand taller, too.": "Pracuj codziennie nad klatką, barkami i ramionami, a zacznie to być widać. Do tego prostsza sylwetka.",
   "You will feel better": "Będziesz lepiej się czuć",
   "More energy, a clearer head, and the pride of having your 100 done while others are still talking about it. Across 33 clinical trials, strength training even eased symptoms of depression.": "Więcej energii, jaśniejsza głowa i duma, że Twoja setka jest już zrobiona, gdy inni wciąż tylko o niej mówią. W 33 badaniach klinicznych trening siłowy łagodził nawet objawy depresji.",
   "Warning: one known side effect": "Uwaga: jeden skutek uboczny",
