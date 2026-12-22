@@ -297,7 +297,7 @@ function gate(mode, message = "", askCode = false) {
       <div class="top"><a class="link" href="#">${t("Back")}</a>${langSwitch()}</div>${brand()}</div>
     <h2>${t(join ? "Join a challenge" : start ? "Start a new challenge" : "Sign in")}</h2>
     ${start ? `<p class="lead-in">${t("Pick a month. You'll be the organizer and get a code to share with friends.")}</p>` : ""}
-    ${ios && !navigator.standalone ? `<p class="banner">${t("On iPhone, tap Share, then Add to Home Screen. Open the app from there before you sign in.")}</p>` : ""}
+    ${ios && !fresh && !navigator.standalone ? `<p class="banner">${t("On iPhone, tap Share, then Add to Home Screen. Open the app from there before you sign in.")}</p>` : ""}
     <form novalidate>
       ${fresh ? `<label class="face-pick"><span class="face" style="--d:84px" data-initial="+">${faceDraft ? `<img src="${faceDraft.url}" alt="">` : ""}</span><span><b>${t(faceDraft ? "Change photo" : "Add your photo")}</b><small>${t("Optional. Everyone in your challenge can see it, next to your name.")}</small></span><input type="file" accept="image/*" id="facefile"></label>` : ""}
       ${start ? `<label>${t("Month")}<select name="month">${months.join("")}</select></label>` : ""}
@@ -597,9 +597,49 @@ async function welcome(signedIn, started) {
   try {
     await askPot();
     if (started && board) openAdmin();
+    await sheetClosed();
+    await askInstall(signedIn);
     await loadReminders(); askReminders(signedIn);
     await loadPhotos(); askPhotos();
   } finally { welcoming = false; }
+}
+
+async function sheetClosed() {
+  while (sheet.open) await new Promise(done => sheet.addEventListener("close", () => setTimeout(done, 300), { once: true }));
+}
+
+// ---------- Install ----------
+// Android browsers hand over an event that opens their own install window. iPhones have none, so they get the steps.
+let installer = null;
+const installed = () => navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+addEventListener("beforeinstallprompt", e => { e.preventDefault(); installer = e; });
+addEventListener("appinstalled", () => installer = null);
+const canInstall = () => !installed() && (ios || !!installer);
+
+// Asks after signing up or signing in, and once on phones that were already signed in.
+async function askInstall(signedIn) {
+  if (!board || !canInstall() || !(ios || /Android/i.test(navigator.userAgent))) return;
+  try { if (!signedIn && localStorage.getItem("pushups.asked.install")) return; localStorage.setItem("pushups.asked.install", "1"); } catch { if (!signedIn) return; }
+  openInstall();
+  await sheetClosed();
+}
+
+function openInstall() {
+  const me = board.players.find(p => p.id === board.me);
+  const share = `<svg class="share-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 6.500 12 2.500l4 4M8 10H5.500v11h13V10H16" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
+  open(t("Put the app on your phone"), `<div class="install"><img src="icons/icon-192.png" alt="" width="76" height="76"><p>${t("It opens full screen with one tap, like any other app. No app store needed.")}</p></div>
+    ${ios ? `<p class="banner"><b>${t("On iPhone, you need this for reminders and before and after photos.")}</b></p>
+    <ol class="steps"><li>${t("In Safari, tap Share {icon}. If you don't see it, tap the three dots first.", { icon: share })}</li><li>${t("Choose Add to Home Screen, then Add.")}</li><li>${t("Open the app from its new icon and sign in as {name}.", { name: `<b>${esc(me.name)}</b>` })}</li></ol>
+    <div class="ask"><button class="solid" id="later">${t("Got it")}</button></div>
+    <p class="quiet">${t("Did you open this from a chat app? Open the link in Safari first.")}</p>`
+    : `<div class="ask"><button class="solid" id="install">${t("Install the app")}</button><button class="outline" id="later">${t("Not now")}</button></div>`}`);
+  sheet.scrollTop = 0;
+  $("#later").onclick = () => sheet.close();
+  if ($("#install")) $("#install").onclick = async () => {
+    const ask = installer; installer = null;       // the browser lets each event be used once
+    try { await ask.prompt(); await ask.userChoice; } catch {}
+    sheet.close();
+  };
 }
 
 // The money pot is offered once. The panel stays until it's answered, and the database keeps the answer.
@@ -637,7 +677,7 @@ function askPot() {
 const ASKED = "pushups.asked";
 function askReminders(signedIn) {
   if (!board || board.today > board.challenge.end) return;
-  if (canPush ? !reminders?.key || reminders.morning || reminders.evening || Notification.permission === "denied" : !ios || navigator.standalone) return;
+  if (canPush ? !reminders?.key || reminders.morning || reminders.evening || Notification.permission === "denied" : true) return;
   if (sheet.open) { asking = true; return sheet.addEventListener("close", () => setTimeout(() => { asking = false; askReminders(signedIn); }, 300), { once: true }); }
   try { if (!signedIn && localStorage.getItem(ASKED)) return; localStorage.setItem(ASKED, "1"); } catch { if (!signedIn) return; }
   open(t("Want a daily reminder?"), `<p>${t("We can send a notification to this phone at 6 a.m., and another at 8 p.m. if you haven't finished your 100.")}</p>
@@ -870,12 +910,14 @@ function openMenu() {
     <ul class="people"><li><button id="myphoto">${face(me, 44)}<b>${t("Your photo")}</b><span>${t(me.face ? "Change or remove it" : "Add one, so friends see your face")}</span></button></li>
       <li><button id="myname"><b>${t("Change your name")}</b><span>${esc(me.name)}</span></button></li>
       <li><button id="mypassword"><b>${t("Change your password")}</b><span>${t("You'll need your current one.")}</span></button></li></ul>
+    ${canInstall() ? `<h3>${t("On your phone")}</h3><ul class="people"><li><button id="getapp"><b>${t("Install the app")}</b><span>${t("Open it with one tap from your Home Screen")}</span></button></li></ul>` : ""}
     <h3>${t("Language")}</h3>${langSwitch()}
     <p class="quiet" style="margin-top:20px">${t("Your day ends at midnight, {tz} time.", { tz: esc(me.tz.replace(/_/g, " ")) })}</p>
     <p style="margin-top:14px"><button class="link danger" id="out">${t("Sign out")}</button></p>`);
   wireLang(sheet, () => { home(); openMenu(); });
   if ($("#manage", sheet)) $("#manage", sheet).onclick = openAdmin;
   $("#myphoto").onclick = () => openMyPhoto();
+  if ($("#getapp")) $("#getapp").onclick = openInstall;
   $("#myname").onclick = openMyName;
   $("#mypassword").onclick = openMyPassword;
   $("#out").onclick = async () => {

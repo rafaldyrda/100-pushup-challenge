@@ -109,6 +109,9 @@ dialog #copy+.quiet{margin:10px 0 14px}
 .compare{display:block;width:100%;margin-top:16px}
 .compare+.quiet{margin:10px 0 14px}
 dialog #send{margin-bottom:14px}
+.install{display:flex;align-items:center;gap:16px;margin-top:18px}
+.install img{flex:none;border-radius:18px}
+.share-icon{width:22px;height:22px;vertical-align:-4px;color:var(--lime)}
 .steps{margin:14px 0;padding-left:26px;display:grid;gap:10px}
 .steps li::marker{color:var(--lime);font-weight:700}
 .howto{display:inline-flex;align-items:center;gap:10px;min-height:44px;margin:2px 0 6px;padding:6px 0;border:0;background:none;font-weight:600;text-decoration:underline;text-decoration-color:var(--lime);text-decoration-thickness:3px;text-underline-offset:5px}
