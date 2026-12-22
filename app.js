@@ -832,7 +832,7 @@ sheet.addEventListener("close", () => $("iframe", sheet)?.remove());
 
 // Opens the phone's share menu. Where there is none, copies the invite and shows it.
 async function shareInvite() {
-  const c = board.challenge, link = location.origin + location.pathname + "#invite=" + c.invite_code;
+  const c = board.challenge, link = new URL(lang === "pl" ? "pl/" : "./", location.href.split(/[?#]/)[0]) + "#invite=" + c.invite_code;   // pl/ has the Polish preview
   const text = t("Join my 100 Pushups a Day Challenge for all of {month}: {link}\nInvite code: {code}", { month: lang === "pl" ? monthName(c.start).toLowerCase() : monthName(c.start), link, code: c.invite_code });
   try {
     if (navigator.share) return await navigator.share({ text });

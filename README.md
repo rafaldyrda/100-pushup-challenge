@@ -42,6 +42,8 @@ Each challenge covers one calendar month and has its own invite code, players, s
 ## Inviting
 Every player has an **Invite friends** section on the tracking page. It shares a link that fills in the invite code. Only the organizer can replace the code.
 
+Shared links show a preview picture: `icons/share-en.jpg`, or `icons/share-pl.jpg` for invites sent in Polish, which go through `pl/index.html`. If the site moves to another address, update the full links in the `og:` lines of both pages. Chat apps keep old previews for a while, so give a changed picture a new file name.
+
 ## Reminders
 Players can turn on phone notifications on the tracking page: at 6 a.m. every day of the challenge, and at 8 p.m. if they haven't finished. Times follow the time zone each player's phone had when they joined. Nobody is reminded on a rest day or once their 100 is done.
 
