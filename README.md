@@ -1,4 +1,4 @@
-# 100 Pushup Challenge
+# 100 daily pushups challenge
 
 100 push-ups a day for a full month, with friends. Anyone can start a challenge for a calendar month and invite others with a code. It's a web app that installs to the home screen on iPhone and Android.
 
@@ -27,6 +27,7 @@ Put those two values in `config.js`. Both are meant to be public. **Never** put 
 - Extra push-ups are logged privately: other players, the organizer included, see 100 at most in the app. Extras never carry to the next day.
 - If players are tied on days once everyone's last day is over, the most extra push-ups wins.
 - Money pot (optional): 100 zł each, or the same value in dollars. Players opt in at sign-up or on the home screen until the challenge starts. The best-placed player in the pot takes it; a full tie splits it. The app only tracks who is in and never handles money.
+- Each player has 3 rest days a month, taken on the day itself. A rest day is not missed and keeps the streak, but is not a completed day. Reaching 100 that day gives it back.
 - A missed day shows as missed and restarts the streak. The player keeps going.
 - After midnight a day is locked. Only the organizer can change it.
 - Anything logged before the first day is practice and doesn't count.
@@ -39,9 +40,9 @@ English and Polish. The app follows the phone's language, and players can switch
 Each challenge covers one calendar month and has its own invite code, players, standings and pot. Whoever starts it is the organizer. A phone is signed in to one challenge at a time. At most 30 new challenges can be started per day.
 
 ## Organizer tools
-The organizer sees a **Manage challenge** bar at the top of the home screen. From there they can share the invite, get a new code, and open any player to mark the pot as paid, fix a day, rename them, reset their PIN, hand over the organizer role or remove them.
+The organizer sees a **Manage challenge** bar at the top of the home screen. From there they can share the invite, get a new code, and open any player to mark the pot as paid, fix a day, rename them, reset their password, hand over the organizer role or remove them.
 
 ## Security notes
-- PINs are stored hashed. Five wrong tries lock that name for 15 minutes.
+- Passwords (at least 6 characters) are stored hashed. Players who joined early may still use a 6-digit PIN as their password. Five wrong tries lock that name for 15 minutes.
 - The public key can only call the app's own functions. It can't read the tables.
-- Everyone in the group can see everyone's name, time zone and push-ups.
+- Everyone in the group can see everyone's username and push-ups (up to 100 a day).

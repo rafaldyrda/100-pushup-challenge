@@ -16,7 +16,7 @@ People use this app with real scores. `main` is the live site: anything merged t
 - Keep `database/setup.sql` matching the live database.
 
 ## Always
-- Never commit invite codes, PINs, player data, or a Supabase secret or service_role key.
+- Never commit invite codes, passwords, player data, or a Supabase secret or service_role key.
 - Every text needs a Polish version in `lang.js`.
 - Players must never see how many extra push-ups someone else did.
 - When a file changes, raise the `?v=` number in `index.html` and the cache name in `sw.js`.

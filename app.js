@@ -9,7 +9,7 @@ const sum = sets => sets.reduce((n, s) => n + s.reps, 0);
 const cls = reps => ({ 10: "s10", 20: "s20", 25: "s25" })[reps] || "sx";
 const check = () => `<svg viewBox="0 0 20 20" aria-label="${t("100 done")}" role="img"><path d="M3 11l5 5L17 5" fill="none" stroke="currentColor" stroke-width="3.6"/></svg>`;
 
-// The phone remembers a sign-in token, never the PIN.
+// The phone remembers a sign-in token, never the password.
 let memory = null;
 const store = {
   get() { try { return localStorage.getItem(KEY); } catch { return memory; } },
@@ -36,8 +36,7 @@ async function call(fn, args) {
     data = await res.json();
   } catch { throw { code: "network", message: t("Can't reach the scoreboard. Check your connection and try again.") }; }
   if (!res.ok) throw { code: "server", message: t("The scoreboard isn't responding properly. Tell your organizer.") };
-  if (data.error) throw { code: data.error, message: data.error === "taken"
-    ? t("Someone in this challenge already has that name. If it's you, sign in. If not, add an initial, like Adam K.") : t(data.message) };
+  if (data.error) throw { code: data.error, message: t(data.message), suggestions: data.suggestions };
   return data;
 }
 
@@ -81,7 +80,10 @@ function wireLang(root, redraw) {
 // ---------- Landing page, sign in, join, start ----------
 let invite = "";      // code from an invite link
 const monthName = (d, zone = "UTC") => { const m = new Date(d + "T00:00Z").toLocaleDateString(lang, { month: "long", timeZone: zone }); return m[0].toUpperCase() + m.slice(1); };
-const brand = '<h1 class="brand"><span>100 Pushup</span> <span class="slab">Challenge</span></h1>';
+const brand = () => {
+  const [a, b, c] = lang === "pl" ? ["Wyzwanie:", "100 pompek", "dziennie"] : ["100 daily", "pushups", "challenge"];
+  return `<h1 class="brand"><span>${a}</span> <span class="slab">${b}</span> <span>${c}</span></h1>`;
+};
 
 function route() {
   const m = location.hash.match(/^#invite=([a-z0-9]{8})$/i);
@@ -95,6 +97,16 @@ function route() {
   scrollTo(0, 0);
 }
 addEventListener("hashchange", route);
+
+const RULES = [
+  ["100 a day", "Do them in one go or in small sets. Log each set with one tap."],
+  ["Midnight is the deadline", "Your day runs midnight to midnight, in your own time zone."],
+  ["3 rest days a month", "In real muscle pain? Tap Rest day. It isn't a missed day and your streak survives, but it doesn't count as a completed day either."],
+  ["Missed a day? Keep going", "The day shows as missed and your streak restarts, but you stay in."],
+  ["Extras stay private", "100 is all you need. Nobody sees how many more you did. They only break a tie at the end."],
+  ["Most days wins", "Whoever hits 100 on the most days that month wins the challenge."]
+];
+const rulesList = () => `<dl class="rules dark">${RULES.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>`;
 
 function landing() {
   // The next challenge anyone can still start: the 1st of the coming month.
@@ -126,16 +138,9 @@ function landing() {
     ["You burn more fuel", "Working muscles pull sugar out of your blood and use it for energy. Every set counts."],
     ["You'll always have an answer", "\"How many push-ups can you do?\" Most people change the subject. You'll just get down on the floor."]
   ];
-  const rules = [
-    ["100 a day", "Do them in one go or in small sets. Log each set with one tap."],
-    ["Midnight is the deadline", "Your day runs midnight to midnight, in your own time zone."],
-    ["Missed a day? Keep going", "The day shows as missed and your streak restarts, but you stay in."],
-    ["Extras stay private", "100 is all you need. Nobody sees how many more you did. They only break a tie at the end."],
-    ["Most days wins", "Whoever hits 100 on the most days that month wins the challenge."]
-  ];
   const doubts = [
     ["I can't do 10 in a row.", "Then do sets of 3 or 5. You can start on your knees or with your hands on a bench. Just agree with your group on what counts."],
-    ["Isn't 100 a day a lot?", "It's real work, and that's the point. Spread it out. If something hurts, stop and rest. Missing a day doesn't knock you out."],
+    ["Isn't 100 a day a lot?", "It's real work, and that's the point. Spread it out. If your muscles are wrecked, take one of your 3 rest days. Missing a day doesn't knock you out either."],
     ["I don't have time.", "You don't need an hour. You need a few short sets, in the gaps you already have."],
     ["What if I fall behind?", "You keep playing. Someone who comes back after a bad day beats someone who quits."],
     ["What does it cost?", "Nothing. The money pot is optional, and most of the fun is beating your friends."],
@@ -144,7 +149,7 @@ function landing() {
   const buttons = `<div class="cta"><a class="solid" href="#join">${t("Yes, I'm in")}</a><a class="outline" href="#start">${t("Start one with my friends")}</a><p class="quiet">${t("Free. No app store. Takes about a minute.")}</p></div>`;
 
   app.innerHTML = `<div class="gate sales"><div class="scene">${GYM}
-      <div class="top"><a class="link" href="#signin">${t("Sign in")}</a>${langSwitch()}</div>${brand}${Athlete.svg}</div>
+      <div class="top"><a class="link" href="#signin">${t("Sign in")}</a>${langSwitch()}</div>${brand()}${Athlete.svg}</div>
     <h2 class="headline">${t("Do {total} push-ups in one month.", { total }).replace("push-ups", '<span class="nb">push-ups</span>')} <em>${t("No gym. No gear. No excuses.")}</em></h2>
     <p class="lead-in">${t("100 a day, in small sets, with your friends watching the scoreboard. That last part is why you'll actually do it.")}</p>
     ${invite ? `<p class="banner">${t("A friend invited you. Your code is already filled in, so just tap Yes, I'm in.")}</p>` : ""}
@@ -168,7 +173,7 @@ function landing() {
       <div class="warning"><h3>${t("Warning: one known side effect")}</h3><p><b>${t("You'll need new T-shirts.")}</b> ${t("The old ones may get tight around the chest and arms. We accept no responsibility for burst seams.")}</p></div>
       <p class="proof">${t("Sources:")} ${link("https://pmc.ncbi.nlm.nih.gov/articles/PMC6484614", "JAMA Network Open 2019")}, ${link("https://pubmed.ncbi.nlm.nih.gov/35228201/", "British Journal of Sports Medicine 2022")}, ${link("https://pubmed.ncbi.nlm.nih.gov/29800984/", "JAMA Psychiatry 2018")}, ${link("https://www.ucl.ac.uk/news/2009/aug/how-long-does-it-take-form-habit", "UCL 2009")}, ${link("https://pubmed.ncbi.nlm.nih.gov/29541130/", "Journal of Exercise Science & Fitness 2017")}, ${link("https://pmc.ncbi.nlm.nih.gov/articles/PMC6609926", "Sports Medicine Open 2019")}. ${t("The heart and longevity studies show a link, not a guarantee, and none of them tested this challenge.")}</p></section>
 
-    <section><h2>${t("How it works")}</h2><dl class="rules dark">${rules.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>${buttons}</section>
+    <section><h2>${t("How it works")}</h2>${rulesList()}${buttons}</section>
 
     <section class="band lime"><h2>${t("Put your money where your push-ups are")}</h2>
       <p class="pot-pitch">${t("There's an optional money pot: 100 zł each, or the same value in dollars. The best player in the pot takes it all.")}</p>
@@ -205,26 +210,31 @@ function gate(mode, message = "", askCode = false) {
     months.push(`<option value="${iso}">${monthName(iso)} ${d.getUTCFullYear()}</option>`);
   }
   app.innerHTML = `<div class="gate small"><div class="scene">${GYM}
-      <div class="top"><a class="link" href="#">${t("Back")}</a>${langSwitch()}</div>${brand}</div>
+      <div class="top"><a class="link" href="#">${t("Back")}</a>${langSwitch()}</div>${brand()}</div>
     <h2>${t(join ? "Join a challenge" : start ? "Start a new challenge" : "Sign in")}</h2>
     ${start ? `<p class="lead-in">${t("Pick a month. You'll be the organizer and get a code to share with friends.")}</p>` : ""}
     ${ios ? `<p class="banner">${t("On iPhone, tap Share, then Add to Home Screen. Open the app from there before you sign in.")}</p>` : ""}
     <form novalidate>
       ${start ? `<label>${t("Month")}<select name="month">${months.join("")}</select></label>` : ""}
       ${join || askCode ? `<label>${t("Invite code")}<input name="code" value="${esc(invite)}" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>` : ""}
-      <label>${t("Your name")}<input name="name" maxlength="20" autocomplete="username" autocapitalize="words" spellcheck="false" required></label>
-      <label>${t("6-digit PIN")}${fresh ? `<small>${t("You need this to sign in on another phone. Don't reuse your bank PIN.")}</small>` : ""}
-        <input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="${fresh ? "new" : "current"}-password" required></label>
+      <label>${t("Name / username")}${fresh ? `<small>${t("Other players see this. Use a nickname if you'd rather stay anonymous.")}</small>` : ""}<input name="name" maxlength="20" autocomplete="username" autocapitalize="words" spellcheck="false" required></label>
+      <label>${t("Password")}${fresh ? `<small>${t("At least 6 characters. Don't reuse one from another account.")}</small>` : ""}
+        <span class="secret"><input name="pin" type="password" maxlength="72" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="${fresh ? "new" : "current"}-password" required><button type="button" class="link" id="peek" aria-pressed="false">${t("Show")}</button></span></label>
       ${fresh ? `<label class="pot-choice"><input type="checkbox" name="pot"><span><b>${t("Join the money pot: 100 zł")}</b><small>${t("Optional. 100 zł or the same value in dollars. The best player in the pot takes it all. You can change your mind until the challenge starts.")}</small></span></label>` : ""}
       <p class="error" role="alert">${esc(message)}</p>
       <button class="solid">${t(join ? "Join the challenge" : start ? "Start the challenge" : "Sign in")}</button>
     </form>
     <a class="link swap" href="#${fresh ? "signin" : "join"}">${t(fresh ? "I already joined. Sign in" : "New here? Join with an invite code")}</a>
-    ${fresh ? "" : `<p class="quiet">${t("Forgot your PIN? Your organizer can reset it.")}</p>`}
+    ${fresh ? "" : `<p class="quiet">${t("Forgot your password? Your organizer can reset it.")}</p>`}
   </div>`;
   const form = $("form", app);
   for (const [k, v] of Object.entries(kept)) if (form.elements[k]) k === "pot" ? form.elements[k].checked = true : form.elements[k].value = v;
   wireLang(app, () => gate(mode, "", askCode));
+  $("#peek").onclick = e => {
+    const input = form.elements.pin, show = input.type === "password";
+    input.type = show ? "text" : "password";
+    e.target.textContent = t(show ? "Hide" : "Show"); e.target.setAttribute("aria-pressed", show);
+  };
   onSubmit(form, async f => {
     const args = { p_name: f.name, p_pin: f.pin };
     if (fresh) Object.assign(args, { p_tz: Intl.DateTimeFormat().resolvedOptions().timeZone, p_pot: !!f.pot });
@@ -239,14 +249,33 @@ function gate(mode, message = "", askCode = false) {
   });
 }
 
+// Which field a problem belongs to, so the message can sit right under it.
+const FIELD = { code: "code", name: "name", taken: "name", used: "name", pin: "pin", month: "month", pot: "pot", reps: "total" };
+function showError(form, err) {
+  const input = form.elements[FIELD[err.code]], text = err.message || t("Something went wrong. Try again.");
+  if (!input) { $(".error", form).textContent = text; return; }
+  const note = document.createElement("div");
+  note.className = "problem"; note.setAttribute("role", "alert");
+  note.innerHTML = `<p>${esc(text)}</p>${err.suggestions?.length ? `<p class="ideas"><span>${t("Free right now:")}</span>${err.suggestions.map(n => `<button type="button">${esc(n)}</button>`).join("")}</p>` : ""}`;
+  input.closest("label").after(note);
+  input.setAttribute("aria-invalid", "true");
+  const clear = () => { note.remove(); input.removeAttribute("aria-invalid"); };
+  input.addEventListener("input", clear, { once: true });
+  note.querySelectorAll("button").forEach(b => b.onclick = () => { input.value = b.textContent; clear(); });
+  if (!err.suggestions?.length) input.focus();   // keep the ideas visible instead of opening the keyboard
+  input.closest("label").scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
 function onSubmit(form, work) {
   form.onsubmit = async e => {
     e.preventDefault();
-    const button = $("button.solid", form), error = $(".error", form);
+    const button = $("button.solid", form);
     if (button.disabled) return;
-    button.disabled = true; error.textContent = "";
+    button.disabled = true; $(".error", form).textContent = "";
+    form.querySelectorAll(".problem").forEach(n => n.remove());
+    form.querySelectorAll("[aria-invalid]").forEach(n => n.removeAttribute("aria-invalid"));
     try { await work(Object.fromEntries(new FormData(form))); }
-    catch (err) { if (err.code === "session") handle(err); else error.textContent = err.message || t("Something went wrong. Try again."); }
+    catch (err) { if (err.code === "session") handle(err); else showError(form, err); }
     finally { button.disabled = false; }
   };
 }
@@ -266,6 +295,8 @@ function home() {
   const total = sum(me.sets), n = dayNo(board.today) - dayNo(c.start) + 1, length = dayNo(c.end) - dayNo(c.start) + 1;
   const before = n < 1, after = n > length, last = me.sets.at(-1);
 
+  const during = !before && !after, resting = me.rests.includes(board.today), restLeft = c.rest_days - me.rests.length;
+
   // Ring: one mark per push-up, coloured by the set it came from.
   const marks = me.sets.flatMap(s => Array(Math.min(s.reps, c.goal)).fill(cls(s.reps))).slice(0, c.goal);
   const ring = Array.from({ length: 100 }, (_, i) => {
@@ -281,17 +312,20 @@ function home() {
   <div class="scene">${GYM}<header><p>${before ? t("Starts {day}", { day: niceDay(c.start) }) : after ? t("Challenge finished") : t("Day {n} of {length}", { n, length })}</p>${langSwitch(true)}<button class="link" id="menu">${esc(me.name)}</button></header>${me.organizer ? `<button class="organize" id="admin"><span>${t("You're the organizer")}</span><b>${t("Manage challenge")}</b></button>` : ""}
   ${after ? finish(order, me) : `
     <div class="ring${total >= c.goal ? " complete" : ""}"><svg viewBox="0 0 200 200" aria-hidden="true"><circle class="disc" cx="100" cy="100" r="98"/><circle class="hub" cx="100" cy="100" r="73"/>${ring}</svg>
-      <div class="count"><strong class="${total > 999 ? "long" : ""}">${num(total)}</strong><span>${total > c.goal ? t("Done, {n} extra", { n: num(total - c.goal) }) : total === c.goal ? t("Done for today") : t("{n} to go", { n: c.goal - total })}</span></div></div>`}
+      <div class="count"><strong class="${total > 999 ? "long" : ""}">${num(total)}</strong><span>${total > c.goal ? t("Done, {n} extra", { n: num(total - c.goal) }) : total === c.goal ? t("Done for today") : resting ? t("Rest day") : t("{n} to go", { n: c.goal - total })}</span></div></div>`}
     ${Athlete.svg}</div>
   ${after ? "" : `<div class="day">
     <p class="clock quiet">${timeLeft()}</p>
     <div class="plates">${[10, 20, 25].map(r => `<button class="plate ${cls(r)}" data-reps="${r}" aria-label="${t("Add {n} push-ups", { n: r })}">+${r}</button>`).join("")}<button class="plate sx" id="other">${t("Other")}</button></div>
     <div class="undo quiet">${last ? `<span>${t("Last set: {n}", { n: num(last.reps) })}</span><button class="link" id="undo">${t("Undo")}</button>` : `<span>${t("Tap a plate after each set.")}</span>`}</div>
+    ${during && total < c.goal ? resting
+      ? `<p class="banner">${t("Rest day. Your streak is safe. Do 100 anyway and you get the rest day back.")} <button class="link" id="rest">${t("Cancel rest day")}</button></p>`
+      : `<div class="rest"><button class="outline" id="rest" ${restLeft > 0 ? "" : "disabled"}>${t("Rest day")}</button><span class="quiet">${t("For real muscle pain. {n} of {all} left this month.", { n: Math.max(0, restLeft), all: c.rest_days })}</span></div>` : ""}
     ${total >= c.goal && !before ? `<p class="banner">${t("100 is all you need. Extra push-ups are private and only count if there's a tie at the end.")}${board.my_extra ? ` <b>${t("Your extras this month: {n}", { n: num(board.my_extra) })}</b>` : ""}</p>` : ""}
     ${before ? `<p class="banner">${t("You can practice now. Scoring starts on {day}, when everyone goes back to zero.", { day: niceDay(c.start) })}</p>` : ""}
   </div>
   <section><h2>${t("Today's race")}</h2><ol class="race">${race.map(p => `
-    <li class="${p.id === me.id ? "me" : ""}"><div class="top"><span class="name">${esc(p.name)}${p.id === me.id ? " " + t("(you)") : ""}</span><b>${num(p.t)}${p.t >= c.goal ? check() : ""}</b></div>
+    <li class="${p.id === me.id ? "me" : ""}"><div class="top"><span class="name">${esc(p.name)}${p.id === me.id ? " " + t("(you)") : ""}</span><b>${p.t < c.goal && p.rests.includes(p.today) ? `<small>${t("Rest day")}</small> ` : ""}${num(p.t)}${p.t >= c.goal ? check() : ""}</b></div>
     <div class="bar" aria-hidden="true">${bar(p.sets, c.goal)}</div></li>`).join("")}</ol></section>`}
   <section class="band white"><h2>${t("{month} standings", { month: monthName(c.start) })}</h2>
     <table><thead><tr><th><span aria-label="${t("Rank")}"></span></th>${["Player", "Days", "Streak", "Missed"].map(h => `<th>${t(h)}</th>`).join("")}</tr></thead><tbody>${order.map(p => {
@@ -301,10 +335,16 @@ function home() {
   <section><h2>${t("The month")}</h2><div class="months">
     <div class="scale" style="--n:${length}" aria-hidden="true">${[1, 8, 15, 22, 29].filter(d => d <= length).map(d => `<span style="grid-column:${d}">${d}</span>`).join("")}</div>
     ${order.map(p => month(p, c, length)).join("")}</div>
-    <div class="key"><span><span class="squares"><i class="full"></i></span>${t("{goal} done", { goal: c.goal })}</span><span><span class="squares"><i style="--p:50%"></i></span>${t("In progress")}</span><span><span class="squares"><i class="miss" style="--p:40%"></i></span>${lang === "pl" ? t("Missed day") : "Missed"}</span></div></section>`;
+    <div class="key"><span><span class="squares"><i class="full"></i></span>${t("{goal} done", { goal: c.goal })}</span><span><span class="squares"><i style="--p:50%"></i></span>${t("In progress")}</span><span><span class="squares"><i class="miss" style="--p:40%"></i></span>${lang === "pl" ? t("Missed day") : "Missed"}</span><span><span class="squares"><i class="rested"></i></span>${t("Rest day")}</span></div>
+    <p style="margin-top:26px"><button class="link" id="rules">${t("Read the rules")}</button></p></section>`;
 
   Athlete.show(false);
   wireLang(app, home);
+  $("#rules").onclick = openRules;
+  if ($("#rest")) $("#rest").onclick = () => {
+    if (resting) return change("set_rest", { p_on: false }, t("Rest day cancelled"));
+    if (confirm(t("Take a rest day today? You have {n} left. It won't count as missed, but it won't count as a completed day either.", { n: restLeft }))) change("set_rest", { p_on: true }, t("Rest well. Your streak is safe."));
+  };
   $("#menu").onclick = openMenu;
   if ($("#admin")) $("#admin").onclick = openAdmin;
   app.querySelectorAll("[data-reps]").forEach(b => b.onclick = () => log(+b.dataset.reps));
@@ -332,11 +372,11 @@ function bar(sets, goal) {
 function month(p, c, length) {
   const start = dayNo(c.start), now = dayNo(p.today);
   const cells = Array.from({ length }, (_, i) => {
-    const d = start + i, reps = p.days[new Date(d * 864e5).toISOString().slice(0, 10)] || 0;
-    const kind = reps >= c.goal ? "full" : d < now ? "miss" : "";
+    const d = start + i, iso = new Date(d * 864e5).toISOString().slice(0, 10), reps = p.days[iso] || 0;
+    const kind = reps >= c.goal ? "full" : p.rests.includes(iso) ? "rested" : d < now ? "miss" : "";
     return `<i class="${kind}${d === now ? " now" : ""}" style="--p:${Math.min(100, reps / c.goal * 100)}%"></i>`;
   }).join("");
-  return `<div class="${p.id === board.me ? "me" : ""}"><span class="name">${esc(p.name)}</span><div class="squares" style="--n:${length}" role="img" aria-label="${t("Days done: {done}, missed: {missed}", p)}">${cells}</div></div>`;
+  return `<div class="${p.id === board.me ? "me" : ""}"><span class="name">${esc(p.name)}</span><div class="squares" style="--n:${length}" role="img" aria-label="${t("Days done: {done}, missed: {missed}, rest days: {rests}", { ...p, rests: p.rests.length })}">${cells}</div></div>`;
 }
 
 function finish(order, me) {
@@ -355,7 +395,7 @@ function finish(order, me) {
 let pending = null;    // kept after a failed send, so trying again can't count twice
 async function change(fn, args, done) {
   if (busy) return false;
-  busy = true; app.querySelectorAll(".plates button, .undo button, #pot").forEach(b => b.disabled = true);
+  busy = true; app.querySelectorAll(".plates button, .undo button, #pot, #rest").forEach(b => b.disabled = true);
   try { accept(await call(fn, { p_token: store.get(), ...args })); if (done) toast(done); return true; }
   catch (e) { handle(e); return e.code; }
   finally { busy = false; if (board) home(); }
@@ -384,6 +424,11 @@ function openOther() {
     if (!Number.isInteger(reps) || reps < 1 || reps > 500) throw { message: t("Enter a number from 1 to 500.") };
     sheet.close(); await log(reps);
   });
+}
+
+function openRules() {
+  open(t("The rules"), rulesList());
+  sheet.scrollTop = 0;
 }
 
 function openMenu() {
@@ -419,9 +464,9 @@ function openAdmin() {
   const inPot = board.players.filter(p => p.pot), link = location.origin + location.pathname + "#invite=" + c.invite_code;
   open(t("Manage challenge"), `
     <h3>${t("Players ({n})", { n: board.players.length })}</h3>
-    <p class="quiet">${t("Tap a player to fix a day, reset their PIN, rename or remove them.")}</p>
+    <p class="quiet">${t("Tap a player to fix a day, reset their password, rename or remove them.")}</p>
     <ul class="people">${board.players.map(p => {
-      const notes = [t("Days: {done}, missed: {missed}", p)];
+      const notes = [t("Days: {done}, missed: {missed}, rest: {rests}", { ...p, rests: p.rests.length })];
       if (p.organizer) notes.unshift(t("Organizer"));
       if (p.pot) notes.push(t(p.paid ? "Pot: paid" : "Pot: not paid yet"));
       return `<li><button data-player="${p.id}"><b>${esc(p.name)}</b><span>${notes.join(" | ")}</span></button></li>`; }).join("")}</ul>
@@ -433,7 +478,7 @@ function openAdmin() {
   sheet.scrollTop = 0;
   sheet.querySelectorAll("[data-player]").forEach(b => b.onclick = () => openPlayer(b.dataset.player));
   $("#share").onclick = async () => {
-    const text = t("Join my 100 Pushup Challenge, 100 push-ups a day all {month}: {link}\nInvite code: {code}", { month: monthName(c.start), link, code: c.invite_code });
+    const text = t("Join my 100 daily pushups challenge for all of {month}: {link}\nInvite code: {code}", { month: monthName(c.start), link, code: c.invite_code });
     try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); toast(t("Invite copied")); } }
     catch (e) { if (e.name !== "AbortError") toast(t("Couldn't share. Copy the code instead.")); }
   };
@@ -455,10 +500,10 @@ function openPlayer(id) {
       <label>${t("Day")}<input name="day" type="date" min="${c.start}" max="${lastDay}" value="${lastDay}"></label>
       <label>${t("Total for that day")}<small>${t("This replaces everything logged that day, including private extras.")}</small><input name="total" type="number" inputmode="numeric" min="0" max="5000"></label>
       <p class="error" role="alert"></p><button class="solid">${t("Save total")}</button></form>` : `<p class="quiet">${t("Available once the challenge starts.")}</p>`}
-    <h3>${t("Change the name")}</h3><form id="rename" novalidate><label>${t("Name")}<small>${t("This is also the name used to sign in.")}</small><input name="name" maxlength="20" value="${esc(p.name)}" autocomplete="off"></label>
+    <h3>${t("Change the name")}</h3><form id="rename" novalidate><label>${t("Name / username")}<small>${t("This is also the name used to sign in.")}</small><input name="name" maxlength="20" value="${esc(p.name)}" autocomplete="off"></label>
       <p class="error" role="alert"></p><button class="solid">${t("Save name")}</button></form>
-    <h3>${t(self ? "Change your PIN" : "Reset the PIN")}</h3><form id="pin" novalidate><label>${t("New 6-digit PIN")}${self ? "" : `<small>${t("This signs them out everywhere. Send them the new PIN yourself.")}</small>`}<input name="pin" inputmode="numeric" maxlength="6" autocomplete="off"></label>
-      <p class="error" role="alert"></p><button class="solid">${t("Save PIN")}</button></form>
+    <h3>${t(self ? "Change your password" : "Reset the password")}</h3><form id="pin" novalidate><label>${t("New password")}${self ? "" : `<small>${t("This signs them out everywhere. Send them the new password yourself.")}</small>`}<input name="pin" maxlength="72" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"></label>
+      <p class="error" role="alert"></p><button class="solid">${t("Save password")}</button></form>
     ${self ? "" : `<h3>${t("Make organizer")}</h3><p class="quiet">${t("Hands these controls to {name}. You stay in as a player.", { name: esc(p.name) })}</p>
       <button class="link" id="handover">${t("Make {name} the organizer", { name: esc(p.name) })}</button>
     <h3>${t("Remove from the challenge")}</h3><p class="quiet">${t("Deletes the player and all their push-ups. To keep them from coming back, get a new code afterwards.")}</p>
@@ -478,7 +523,7 @@ function openPlayer(id) {
     });
   }
   onSubmit($("#rename"), v => manage("organizer_update_player", { p_player: id, p_name: v.name }, t("Name saved"), again));
-  onSubmit($("#pin"), v => manage("organizer_reset_pin", { p_player: id, p_pin: v.pin }, t("PIN saved for {name}", { name: p.name }), again));
+  onSubmit($("#pin"), v => manage("organizer_reset_pin", { p_player: id, p_pin: v.pin }, t("Password saved for {name}", { name: p.name }), again));
   onTap("#handover", async () => {
     if (confirm(t("Make {name} the organizer? Only they can give it back.", { name: p.name }))) await manage("organizer_hand_over", { p_player: id }, t("{name} is now the organizer", { name: p.name }));
   });
