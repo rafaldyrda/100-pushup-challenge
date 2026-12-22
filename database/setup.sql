@@ -47,6 +47,8 @@ alter table private.challenge add column if not exists stake int not null defaul
 alter table private.challenge add column if not exists pot_on boolean not null default true;
 alter table private.challenge alter column pot_on set default false;
 alter table private.challenge add column if not exists currency text not null default 'PLN';
+-- Chosen by the organizer. Challenges from before that have none until the organizer adds one.
+alter table private.challenge add column if not exists team text;
 -- Many challenges can run side by side. Each player belongs to one.
 alter table private.challenge drop constraint if exists challenge_id_check;
 create sequence if not exists private.challenge_ids start 2 owned by private.challenge.id;
@@ -125,7 +127,7 @@ end $$;
 -- Extras decide the ranking only once the last player's final day is over.
 create or replace function private.board(p_me private.players) returns json
 language sql stable as $$
-  with c as (select start_date, end_date, goal, invite_code, stake, rest_days, pot_on, currency from private.challenge where id = p_me.challenge_id),
+  with c as (select start_date, end_date, goal, invite_code, stake, rest_days, pot_on, currency, team from private.challenge where id = p_me.challenge_id),
   p as (select pl.*, private.today_for(pl.tz) as today from private.players pl where pl.challenge_id = p_me.challenge_id),
   f as (select coalesce(min(p.today) > (select end_date from c), false) as final from p),
   d as (select s.player_id, s.day, sum(s.reps)::int as total from private.sets s join p on p.id = s.player_id group by 1, 2),
@@ -170,7 +172,7 @@ language sql stable as $$
     'my_extra', coalesce((select extra from stat where id = p_me.id), 0),
     'seconds_left', extract(epoch from
        ((private.today_for(p_me.tz) + 1)::timestamp at time zone p_me.tz) - private.clock())::int,
-    'challenge', (select json_build_object('start', start_date, 'end', end_date, 'goal', goal, 'stake', stake, 'currency', currency, 'pot_on', pot_on, 'rest_days', rest_days,
+    'challenge', (select json_build_object('start', start_date, 'end', end_date, 'goal', goal, 'stake', stake, 'currency', currency, 'pot_on', pot_on, 'team', team, 'rest_days', rest_days,
        'pot_open', private.today_for(p_me.tz) < start_date,
        'invite_code', invite_code) from c),
     'players', (select json_agg(json_build_object(
@@ -230,16 +232,20 @@ end $$;
 
 -- Start a new challenge for a whole calendar month. Whoever starts it is its organizer.
 drop function if exists public.create_challenge(date, text, text, text, boolean);
+drop function if exists public.create_challenge(date, text, text, text, boolean, int, text);
 create or replace function public.create_challenge(p_month date, p_name text, p_pin text, p_tz text, p_pot boolean default false,
-  p_stake int default null, p_currency text default null) returns json
+  p_stake int default null, p_currency text default null, p_team text default null) returns json
 language plpgsql security definer set search_path = '' as $$
 declare v_challenge private.challenge; v_start date := date_trunc('month', p_month)::date; v_today date; v_result json;
+  v_team text := regexp_replace(trim(p_team), '\s+', ' ', 'g');  -- null only from phones still on an older version of the app
 begin
   if not exists (select 1 from pg_catalog.pg_timezone_names where name = p_tz) then
     return private.err('tz', 'Your phone''s time zone wasn''t recognized.'); end if;
   v_today := private.today_for(p_tz);
   if v_start is null or v_start < v_today or v_start > v_today + 370 then
     return private.err('month', 'Pick a month that hasn''t started yet.'); end if;
+  if char_length(v_team) not between 1 and 30 then
+    return private.err('team', 'Pick a team name with 1 to 30 characters.'); end if;
   if p_stake not between 1 and 10000 then
     return private.err('stake', 'Enter an amount from 1 to 10,000.'); end if;
   if p_stake is not null and coalesce(p_currency, '') not in ('PLN','EUR','USD','GBP','CHF','CZK','SEK','NOK','DKK','CAD','AUD') then
@@ -248,9 +254,9 @@ begin
   if (select count(*) from private.challenge where created_at > now() - interval '1 day') >= 30
      or (select count(*) from private.challenge) >= 1000 then
     return private.err('busy', 'Too many new challenges right now. Try again tomorrow.'); end if;
-  insert into private.challenge (start_date, end_date, goal, invite_code, pot_on, stake, currency)
+  insert into private.challenge (start_date, end_date, goal, invite_code, pot_on, stake, currency, team)
   values (v_start, (v_start + interval '1 month - 1 day')::date, 100, private.new_code(),
-    p_stake is not null, coalesce(p_stake, 100), case when p_stake is null then 'PLN' else p_currency end)
+    p_stake is not null, coalesce(p_stake, 100), case when p_stake is null then 'PLN' else p_currency end, v_team)
   returning * into v_challenge;
   v_result := private.add_player(v_challenge, p_name, p_pin, p_tz, p_pot);
   if v_result->>'error' is not null then delete from private.challenge where id = v_challenge.id; end if;
@@ -549,6 +555,19 @@ begin
   return private.board(v_me);
 end $$;
 
+-- Name the team, or rename it.
+create or replace function public.organizer_set_team(p_token text, p_team text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token); v_team text := regexp_replace(trim(coalesce(p_team, '')), '\s+', ' ', 'g');
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
+  if char_length(v_team) not between 1 and 30 then
+    return private.err('team', 'Pick a team name with 1 to 30 characters.'); end if;
+  update private.challenge set team = v_team where id = v_me.challenge_id;
+  return private.board(v_me);
+end $$;
+
 -- A new code stops the old one from working. Players who already joined are not affected.
 create or replace function public.organizer_new_code(p_token text) returns json
 language plpgsql security definer set search_path = '' as $$
@@ -728,7 +747,7 @@ begin
       'undo_set','set_pot','set_rest','organizer_set_day','organizer_reset_pin','organizer_remove_player',
       'organizer_update_player','organizer_hand_over','organizer_new_code','organizer_remove_from_pot',
       'get_reminders','set_reminders','change_name','change_password',
-      'set_face','get_faces','organizer_remove_face')
+      'set_face','get_faces','organizer_remove_face','organizer_set_team')
   loop
     execute format('revoke all on function %s from public', f);
     execute format('grant execute on function %s to anon', f);

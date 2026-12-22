@@ -302,6 +302,40 @@ function landing() {
   app.querySelectorAll(".cta, .close").forEach(b => watch.observe(b));
 }
 
+// Ideas for a team name. Polish has its own jokes, because these don't translate.
+const TEAMS = {
+  en: [
+    "Floor It", "Chest Quest", "Arms Race", "Sore Losers", "Sofa So Good", "Planks for Nothing",
+    "Gravity Haters", "The Carpet Kissers", "Couch Escapees", "Tricep-a-Tops", "Noodle Arms No More", "Up, Down, Regret",
+    "The Floor Inspectors", "Pizza After This", "Armed and Sweaty", "The Wobbly Elbows", "Shirt Splitters", "Pecs and the City",
+    "Just One More Set", "100 Problems", "Bench Warmers", "Weak in the Knees", "The Struggle Is Real", "Sweaty but Pretty",
+    "Push Comes to Shove", "Pecking Order", "Nap Time Champions", "Send Help", "My Arms Quit", "The Grunt Choir",
+    "Face Meets Floor", "Will Sweat for Snacks", "Rest Day Lovers", "The Shaky Bridges", "Gym? What Gym?", "Dropping Like Flies"],
+  pl: [
+    "Pompeje", "Klata Roku", "Kanapowe Komando", "Zakwasy i Spółka", "Królowie Dywanu", "Ręce jak Makaron",
+    "Grawitacja Kontra My", "Klub Obolałych Klat", "Z Pompą", "Triceratricepsy", "Jeszcze Jedna Seria", "Kontrola Podłogi",
+    "Góra, Dół i Płacz", "Schabowy Sam Się Nie Spali", "Spoceni i Szczęśliwi", "Masa Krytyczna", "Uciekinierzy z Kanapy", "Po Tym Pizza",
+    "Siła Rosołu", "Betonowe Klaty", "Pompownia", "Bicepsy z Promocji", "Od Jutra Dieta", "Podłoga Jest Nasza",
+    "Drżące Łokcie", "Koszulki Pękają", "Nos w Podłogę", "Zadyszka", "Sto Problemów", "Chór Stękaczy",
+    "Nie Czuję Rąk", "Wstać i Paść", "Pogromcy Pączków", "Mistrzowie Drzemki", "Leżymy, Ale Ćwiczymy", "Pierogowa Moc"]
+};
+const teamField = (value = "") => `<label>${t("Team name")}<small>${t("Everyone who joins will see it.")}</small><input name="team" maxlength="30" value="${esc(value)}" autocomplete="off" autocapitalize="words" spellcheck="false" required></label><div class="ideas teams"></div>`;
+let teamDeck = [];
+function wireTeams(form) {
+  const box = $(".teams", form), input = form.elements.team;
+  const mark = () => box.querySelectorAll("[aria-pressed]").forEach(b => b.setAttribute("aria-pressed", b.textContent === input.value.trim()));
+  const deal = () => {
+    if (teamDeck.lang !== lang || teamDeck.length < 3) {
+      teamDeck = TEAMS[lang].map(x => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]); teamDeck.lang = lang;
+    }
+    box.innerHTML = `<span>${t("Need an idea? Tap one:")}</span>${teamDeck.splice(0, 3).map(n => `<button type="button" aria-pressed="false">${esc(n)}</button>`).join("")}<button type="button" class="link">${t("Show others")}</button>`;
+    box.querySelectorAll("[aria-pressed]").forEach(b => b.onclick = () => { input.value = b.textContent; input.dispatchEvent(new Event("input")); });
+    $(".link", box).onclick = () => { deal(); $(".link", box).focus({ preventScroll: true }); };
+    mark();
+  };
+  input.addEventListener("input", mark); deal();
+}
+
 function gate(mode, message = "", askCode = false) {
   const join = mode === "join", start = mode === "start", fresh = join || start;
   const kept = Object.fromEntries(new FormData($("form", app) || undefined));
@@ -317,7 +351,7 @@ function gate(mode, message = "", askCode = false) {
     ${ios && !fresh && !navigator.standalone ? `<p class="banner">${t("On iPhone, tap Share, then Add to Home Screen. Open the app from there before you sign in.")}</p>` : ""}
     <form novalidate>
       ${fresh ? `<label class="face-pick"><span class="face" style="--d:84px" data-initial="+">${faceDraft ? `<img src="${faceDraft.url}" alt="">` : ""}</span><span><b>${t(faceDraft ? "Change photo" : "Add your photo")}</b><small>${t("Optional. Everyone in your challenge can see it, next to your name.")}</small></span><input type="file" accept="image/*" id="facefile"></label>` : ""}
-      ${start ? `<label>${t("Month")}<select name="month">${months.join("")}</select></label>` : ""}
+      ${start ? `<label>${t("Month")}<select name="month">${months.join("")}</select></label>${teamField()}` : ""}
       ${join || askCode ? `<label>${t("Invite code")}<input name="code" value="${esc(invite)}" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>` : ""}
       <label>${t("Name / username")}${fresh ? `<small>${t("Other players see this. Use a nickname if you'd rather stay anonymous.")}</small>` : ""}<input name="name" maxlength="20" autocomplete="username" autocapitalize="words" spellcheck="false" required></label>
       <label>${t("Password")}${fresh ? `<small>${t("At least 6 characters. Don't reuse one from another account.")}</small>` : ""}
@@ -334,6 +368,7 @@ function gate(mode, message = "", askCode = false) {
   </div>`;
   const form = $("form", app);
   for (const [k, v] of Object.entries(kept)) if (form.elements[k]) k === "pot" ? form.elements[k].checked = true : form.elements[k].value = v;
+  if (start) wireTeams(form);
   if (start) (form.elements.pot.onchange = () => $(".stake", form).hidden = !form.elements.pot.checked)();
   wireLang(app, () => gate(mode, "", askCode));
   if (fresh) $("#facefile").onchange = async e => {
@@ -362,7 +397,7 @@ function gate(mode, message = "", askCode = false) {
       if (!f.stake || !Number.isInteger(stake) || stake < 1 || stake > 10000) throw { code: "stake", message: t("Enter an amount from 1 to 10,000.") };
       Object.assign(args, { p_stake: stake, p_currency: f.currency });
     }
-    if (start) args.p_month = f.month; else if (f.code) args.p_code = f.code; else if (join) args.p_code = "";
+    if (start) Object.assign(args, { p_month: f.month, p_team: f.team }); else if (f.code) args.p_code = f.code; else if (join) args.p_code = "";
     let result;
     try { result = await call(join ? "join_challenge" : start ? "create_challenge" : "sign_in", args); }
     catch (e) { if (e.code === "which" && !askCode) return gate(mode, e.message, true); throw e; }
@@ -378,7 +413,7 @@ function gate(mode, message = "", askCode = false) {
 }
 
 // Which field a problem belongs to, so the message can sit right under it.
-const FIELD = { code: "code", name: "name", taken: "name", used: "name", pin: "pin", old: "old", month: "month", stake: "stake", currency: "currency", reps: "total" };
+const FIELD = { code: "code", name: "name", taken: "name", used: "name", pin: "pin", old: "old", month: "month", team: "team", stake: "stake", currency: "currency", reps: "total" };
 function showError(form, err) {
   const input = form.elements[FIELD[err.code]], text = err.message || t("Something went wrong. Try again.");
   if (!input) { $(".error", form).textContent = text; return; }
@@ -439,6 +474,7 @@ function home() {
   // Each section below has a different background from the ones above and below it.
   app.innerHTML = `
   <div class="scene">${GYM}<header><p>${before ? t("Starts {day}", { day: niceDay(c.start) }) : after ? t("Challenge finished") : t("Day {n} of {length}", { n, length })}</p>${langSwitch(true)}<button class="link" id="menu">${esc(me.name)}</button></header>${me.organizer ? `<button class="organize" id="admin"><span>${t("You're the organizer")}</span><b>${t("Manage challenge")}</b></button>` : ""}
+    ${c.team ? `<p class="team">${esc(c.team)}</p>` : me.organizer && !after ? `<p class="team"><button class="link" id="nameteam">${t("Name your team")}</button></p>` : ""}
   ${after ? finish(order, me) : `
     <div class="ring${total >= c.goal ? " complete" : resting ? " resting" : ""}"><svg viewBox="0 0 200 200" aria-hidden="true"><circle class="disc" cx="100" cy="100" r="98"/><circle class="hub" cx="100" cy="100" r="73"/>${ring}</svg>
       <div class="count"><strong class="${total > 999 ? "long" : ""}">${num(total)}</strong><span>${total > c.goal ? t("Done, {n} extra", { n: num(total - c.goal) }) : total === c.goal ? t("Done for today") : resting ? t("Rest day") : t("{n} to go", { n: c.goal - total })}</span></div></div>`}
@@ -488,6 +524,7 @@ function home() {
   };
   $("#menu").onclick = openMenu;
   if ($("#admin")) $("#admin").onclick = openAdmin;
+  if ($("#nameteam")) $("#nameteam").onclick = openAdmin;
   app.querySelectorAll("[data-reps]").forEach(b => b.onclick = () => log(+b.dataset.reps));
   if ($("#other")) $("#other").onclick = openOther;
   if ($("#undo")) $("#undo").onclick = () => change("undo_set", { p_id: last.id }, t("Removed {n}", { n: last.reps }));
@@ -920,7 +957,7 @@ sheet.addEventListener("close", () => $("iframe", sheet)?.remove());
 // Opens the phone's share menu. Where there is none, copies the invite and shows it.
 async function shareInvite() {
   const c = board.challenge, link = new URL(lang === "pl" ? "pl/" : "./", location.href.split(/[?#]/)[0]) + "#invite=" + c.invite_code;   // pl/ has the Polish preview
-  const text = t("Join my 100 Pushups a Day Challenge for all of {month}: {link}\nInvite code: {code}", { month: lang === "pl" ? monthName(c.start).toLowerCase() : monthName(c.start), link, code: c.invite_code });
+  const text = t(c.team ? "Join my team, {team}, for 100 push-ups a day, all of {month}: {link}\nInvite code: {code}" : "Join my 100 Pushups a Day Challenge for all of {month}: {link}\nInvite code: {code}", { team: c.team, month: lang === "pl" ? monthName(c.start).toLowerCase() : monthName(c.start), link, code: c.invite_code });
   try {
     if (navigator.share) return await navigator.share({ text });
     await navigator.clipboard.writeText(text); toast(t("Invite copied"));
@@ -1011,7 +1048,8 @@ function openAdmin() {
   const c = board.challenge, me = board.players.find(p => p.id === board.me);
   if (!me.organizer) return;
   const inPot = board.players.filter(p => p.pot);
-  open(t("Manage challenge"), `
+  const team = `<h3>${t(c.team ? "Change the team name" : "Name your team")}</h3><form id="team" novalidate>${teamField(c.team || "")}<p class="error" role="alert"></p><button class="solid">${t("Save team name")}</button></form>`;
+  open(t("Manage challenge"), `${c.team ? "" : team}
     <h3>${t("Players ({n})", { n: board.players.length })}</h3>
     <p class="quiet">${t("Tap a player to fix a day, reset their password, rename or remove them.")}</p>
     <ul class="people">${board.players.map(p => {
@@ -1023,10 +1061,12 @@ function openAdmin() {
     <h3>${t("Invite friends")}</h3><p>${t("Share the app link and this code:")}</p><p class="code">${esc(c.invite_code)}</p>
     <button class="solid" id="share">${t("Share invite")}</button>
     <button class="link" id="newcode">${t("Get a new code")}</button>
-    <p class="quiet">${t("A new code stops the old one from working. Everyone who has joined stays in.")}</p>`);
+    <p class="quiet">${t("A new code stops the old one from working. Everyone who has joined stays in.")}</p>${c.team ? team : ""}`);
   sheet.scrollTop = 0;
   sheet.querySelectorAll("[data-player]").forEach(b => b.onclick = () => openPlayer(b.dataset.player));
   $("#share").onclick = shareInvite;
+  wireTeams($("#team"));
+  onSubmit($("#team"), v => manage("organizer_set_team", { p_team: v.team }, t("Team name saved"), openAdmin));
   onTap("#newcode", async () => {
     if (confirm(t("Get a new code? Invites you've already sent will stop working."))) await manage("organizer_new_code", {}, t("New code ready"), openAdmin);
   });

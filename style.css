@@ -39,6 +39,9 @@ header #menu{flex:0 1 auto;max-width:32%;overflow:hidden;text-overflow:ellipsis;
 header .langs{flex:none}
 
 .organize{display:flex;justify-content:space-between;align-items:center;gap:12px;width:calc(100% + 40px);margin:0 -20px;padding:8px 20px;min-height:46px;border:0;background:var(--lime);color:#191919;text-align:left;font-size:16px}
+.team{width:fit-content;max-width:100%;margin:14px auto -4px;padding:7px 16px 8px;background:#191919;text-align:center;font-size:25px;line-height:1.1;font-weight:800;font-style:italic;text-transform:uppercase;overflow-wrap:anywhere;text-wrap:balance}
+.team:has(button){padding:0 16px}
+.team .link{font-size:18px;font-style:normal;text-transform:none}
 .organize b{font-weight:700;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px;white-space:nowrap}
 .people{list-style:none;margin:14px 0 12px;padding:0;border-bottom:1px solid var(--line)}
 .people button{display:grid;gap:2px;width:100%;padding:13px 34px 13px 0;border:0;border-top:1px solid var(--line);background:none;text-align:left;position:relative;overflow-wrap:anywhere}
@@ -273,6 +276,9 @@ input:focus,select:focus{border-color:var(--lime);outline:0}
 .problem{margin-top:-8px;color:var(--alert);font-weight:600}
 .ideas{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px;color:var(--text);font-weight:400;font-size:15px}
 .ideas span{flex-basis:100%}
+.ideas.teams{margin-top:-6px}
+.ideas .link{border:0;padding:8px 4px}
+.ideas [aria-pressed=true]{background:var(--lime);color:#191919}
 .ideas button{min-height:44px;padding:8px 14px;border:2px solid var(--lime);background:none;font-size:16px;font-weight:600}
 .error{color:var(--alert);font-weight:600}
 .error:empty{display:none}
