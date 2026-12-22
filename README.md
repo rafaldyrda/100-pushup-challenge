@@ -60,7 +60,7 @@ A player can add a photo when signing up, or later by tapping their name. The ap
 Players tap their name at the top of the tracking page. A new name must be free in that challenge, and is used to sign in from then on. A new password needs the current one and signs the player out on other phones. Wrong tries count towards the same 15-minute lock as signing in.
 
 ## Before and after photos
-Players can keep a front and a side photo from the start and from the end (from the last day on), and put them side by side. The photos live only in that phone's browser storage. They are never uploaded, so nobody else, the organizer and the database owner included, can see them. The price is that they're lost if the player deletes the app, clears its data or changes phones, so the app offers to save a copy.
+Players can keep a front, a side and a back photo from the start and from the end (from the last day on), and put them side by side. The photos live only in that phone's browser storage. They are never uploaded, so nobody else, the organizer and the database owner included, can see them. The price is that they're lost if the player deletes the app, clears its data or changes phones, so the app offers to save a copy.
 
 ## Organizer tools
 The organizer sees a **Manage challenge** bar at the top of the home screen. From there they can share the invite, get a new code, and open any player to mark the pot as paid, fix a day, rename them, reset their password, hand over the organizer role or remove them.

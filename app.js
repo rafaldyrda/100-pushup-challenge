@@ -660,9 +660,10 @@ function remindersHelp(blocked) {
 // ---------- Before and after photos ----------
 // Photos are kept in this phone's own storage and are never sent anywhere.
 // The home screen only shows a button, so nobody sees them over a player's shoulder.
-const POSES = [["front", "Front"], ["side", "Side"]];
+const POSES = [["front"], ["side"], ["back"]];
+const poseName = p => p === "back" ? (lang === "pl" ? "Tył" : "Back") : t(p === "front" ? "Front" : "Side");    // "Back" alone is also the way back
 let photos = null, photosFor = null, photoWait;    // { "before-front": { data, day }, ... } for this player
-const has = when => POSES.some(([p]) => photos?.[when + "-" + p]), hasAll = when => POSES.every(([p]) => photos?.[when + "-" + p]);
+const has = when => POSES.some(([p]) => photos?.[when + "-" + p]), hasAll = when => POSES.every(([p]) => photos?.[when + "-" + p] || (when === "after" && !photos?.["before-" + p]));   // nothing to compare without a before
 const photoBlob = p => new Blob([p.data], { type: "image/jpeg" });
 
 function photoStore(mode, work) {
@@ -698,7 +699,7 @@ function photoSection(c) {
   if (!photos || photosFor !== board.me) return "";
   const end = photosOpen();
   if (end && !has("before")) return "";
-  const [text, button] = !hasAll("before") && !end ? ["Take a front and a side photo now, and again at the end. See what a month of push-ups did.", "Add my before photos"]
+  const [text, button] = !hasAll("before") && !end ? ["Take a front, a side and a back photo now, and again at the end. See what a month of push-ups did.", "Add my before photos"]
     : !end ? ["Your before photos are saved. Come back on {day} for the after photos.", "See my photos"]
       : !hasAll("after") ? ["You made it to the end. Time to see the difference.", "Add my after photos"]
         : ["Your before and after photos are ready.", "See the difference"];
@@ -717,7 +718,7 @@ function askPhotos() {
   if (sheet.open || asking || reminding) { photoWait = setTimeout(askPhotos, 700); return; }
   const key = `pushups.asked.photos.${end ? "end" : "start"}.${board.me}`;
   try { if (localStorage.getItem(key)) return; localStorage.setItem(key, "1"); } catch { return; }
-  open(t(end ? "Time for your after photos" : "Want to see the difference yourself?"), `<p>${t(end ? "Take the same two photos again, front and side, and put them next to your first ones." : "Take two photos now, front and side, and two more at the end of the challenge. Then see what a month of push-ups did.")}</p>
+  open(t(end ? "Time for your after photos" : "Want to see the difference yourself?"), `<p>${t(end ? "Take the same photos again, front, side and back, and put them next to your first ones." : "Take three photos now, front, side and back, and three more at the end of the challenge. Then see what a month of push-ups did.")}</p>
     ${privacy()}<div class="ask"><button class="solid" id="yes">${t("Yes, add my photos")}</button><button class="outline" id="later">${t("Not now")}</button></div>
     <p class="quiet">${t("You can also do this later on the tracking page.")}</p>`);
   $("#yes").onclick = openPhotos;
@@ -735,14 +736,14 @@ function openPhotos() {
   dropUrls();
   const end = photosOpen(), c = board.challenge;
   const tile = (when, pose) => {
-    const k = when + "-" + pose, p = photos[k], name = `${t(when === "before" ? "Before" : "After")}, ${t(pose === "front" ? "Front" : "Side")}`;
+    const k = when + "-" + pose, p = photos[k], name = `${t(when === "before" ? "Before" : "After")}, ${poseName(pose)}`;
     if (!p && when === "after" && !end) return `<div class="shot locked"><span>${t("From {day}", { day: niceDay(c.end) })}</span></div>`;
     return `<div><label class="shot">${p ? `<img src="${photoUrl(photoBlob(p))}" alt="${name}">` : `<span>${t("Add photo")}</span>`}<input type="file" accept="image/*" data-shot="${k}" aria-label="${name}"></label>
       ${p ? `<small>${niceDay(p.day)}</small><button class="link danger" data-drop="${k}" aria-label="${t("Delete")}: ${name}">${t("Delete")}</button>` : ""}</div>`;
   };
   const any = has("before") || has("after"), pair = POSES.some(([p]) => photos["before-" + p] && photos["after-" + p]);
   open(t("Before and after"), `${privacy()}
-    <div class="shots"><b></b><b>${t("Before")}</b><b>${t("After")}</b>${POSES.map(([p, name]) => `<b>${t(name)}</b>${tile("before", p)}${tile("after", p)}`).join("")}</div>
+    <div class="shots"><b></b><b>${t("Before")}</b><b>${t("After")}</b>${POSES.map(([p]) => `<b>${poseName(p)}</b>${tile("before", p)}${tile("after", p)}`).join("")}</div>
     <p class="quiet">${t("Use the same spot, light and pose both times. Tap a photo to replace it.")}</p>
     <p class="error" role="alert"></p>
     ${pair ? `<button class="solid" id="compare">${t("Put them side by side")}</button>` : ""}
