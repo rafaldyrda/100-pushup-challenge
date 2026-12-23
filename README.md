@@ -25,7 +25,8 @@ Put those two values in `config.js`. Both are meant to be public. **Never** put 
 - The day runs midnight to midnight in the time zone each player's phone had when they joined.
 - Most days at 100 wins. 100 a day is all anyone needs.
 - Extra push-ups are logged privately: other players, the organizer included, see 100 at most in the app. Extras never carry to the next day.
-- If players are tied on days once everyone's last day is over, the most extra push-ups wins.
+- Results become final 24 hours after everyone's last day has ended. Until then the organizer can still fix a day. After that, days, players and the pot are locked.
+- If players are tied on days when the results become final, the most extra push-ups wins.
 - Money pot (optional): whoever starts a challenge can switch it on and set the amount and currency, for good. It isn't mentioned on the landing page. Each player who signs up before the challenge starts is asked once, right after signing up, and the answer is final either way. Only the organizer can take someone else out. The best-placed player in the pot takes it; a full tie splits it. The app only tracks who is in and never handles money.
 - Each player has 3 rest days a month, taken on the day itself. A rest day counts as a completed day, for the standings and the streak, and has its own color. Reaching 100 that day gives it back.
 - A missed day shows as missed and restarts the streak. The player keeps going.
@@ -37,7 +38,7 @@ Put those two values in `config.js`. Both are meant to be public. **Never** put 
 English and Polish. The app follows the phone's language, and players can switch on the sign-in screen or by using the flag menu. To change a translation, edit `lang.js`.
 
 ## Challenges
-Each challenge covers one calendar month and has its own invite code, players, standings and pot. Whoever starts it is the organizer. A phone is signed in to one challenge at a time. At most 30 new challenges can be started per day.
+Each challenge covers one calendar month and has its own invite code, players, standings and pot. Whoever starts it is the organizer. A phone is signed in to one challenge at a time. At most 300 new challenges can be started per day, 10 from one connection.
 
 ## Inviting
 Every player has an **Invite friends** section on the tracking page. It shares a link that fills in the invite code. Only the organizer can replace the code.
@@ -69,6 +70,8 @@ Players can keep a front, a side and a back photo from the start and from the en
 The organizer sees a **Manage challenge** bar at the top of the home screen. From there they can share the invite, get a new code, and open any player to mark the pot as paid, fix a day, rename them, reset their password, hand over the organizer role or remove them.
 
 ## Security notes
-- Passwords (at least 6 characters) are stored hashed. Players who joined early may still use a 6-digit PIN as their password. Five wrong tries lock that name for 15 minutes.
+- Passwords (at least 6 characters) are stored hashed. Players who joined early may still use a 6-digit PIN as their password. Five wrong tries block that name for 15 minutes on the connection they came from. Fifty from anywhere block it everywhere.
+- When the organizer resets someone's password, that player's earlier extras are hidden, even from the account itself, so nobody can sign in as them to look. They still count in a tie.
+- To stop floods: 10 new challenges and 60 new players a day from one connection, and 200 sets a day per player. Connections are stored scrambled and cleared after two days.
 - The public key can only call the app's own functions. It can't read the tables.
 - Everyone in the group can see everyone's username and push-ups (up to 100 a day).

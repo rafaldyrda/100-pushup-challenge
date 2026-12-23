@@ -83,6 +83,26 @@ create table if not exists private.faces (
   version text not null
 );
 alter table private.faces enable row level security;
+-- Wrong password tries, counted for each address they come from, so a stranger can't lock a player out.
+alter table private.players add column if not exists failed_since timestamptz;
+create table if not exists private.login_tries (
+  player_id uuid not null references private.players on delete cascade,
+  address text not null,
+  failed int not null default 1,
+  locked_until timestamptz,
+  tried_at timestamptz not null,
+  primary key (player_id, address)
+);
+alter table private.login_tries enable row level security;
+-- The app sends the same request id when it retries, so a lost answer can't create a second player or challenge.
+alter table private.players add column if not exists request_id uuid;
+create unique index if not exists players_request on private.players (request_id);
+-- Scrambled address of whoever signed up, for the daily limits. Cleared after two days.
+alter table private.players add column if not exists made_from text;
+alter table private.challenge add column if not exists made_from text;
+-- When the organizer sets a player's password: the extras from before stay hidden, even from that account.
+alter table private.players add column if not exists extras_hidden_at timestamptz;
+alter table private.players add column if not exists pin_temp boolean not null default false;
 
 -- Invite code: 8 characters, without look-alikes such as 0/O and 1/I.
 create or replace function private.new_code() returns text
@@ -114,22 +134,76 @@ $$;
 create or replace function private.today_for(p_tz text) returns date
 language sql stable as $$ select (private.clock() at time zone p_tz)::date $$;
 
+-- Removes invisible characters and extra spaces from names.
+create or replace function private.tidy(p text) returns text
+language sql immutable as $$
+  select trim(regexp_replace(regexp_replace(p,
+    '[\u0001-\u0008\u000e-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufeff\uffa0]', '', 'g'),
+    '[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+', ' ', 'g'))
+$$;
+
+-- Scrambled address of the phone that is calling, or null if it isn't known.
+create or replace function private.caller() returns text
+language plpgsql stable as $$
+declare h json := nullif(current_setting('request.headers', true), '')::json; a text;
+begin
+  a := coalesce(h->>'cf-connecting-ip', trim(split_part(h->>'x-forwarded-for', ',', 1)));
+  if coalesce(a, '') = '' then return null; end if;
+  if a like '%:%' then a := network(set_masklen(a::inet, 64))::text; end if;  -- one connection has many IPv6 addresses
+  return encode(extensions.digest(a || (select secret from private.push_config where id = 1), 'sha256'), 'hex');
+exception when others then return null;
+end $$;
+
+-- 'ok', 'wrong' or 'locked'. Five wrong tries lock that address out for 15 minutes; 50 from anywhere lock everyone.
+create or replace function private.check_pin(p_player uuid, p_pin text) returns text
+language plpgsql as $$
+declare v private.players; v_from text := coalesce(private.caller(), ''); v_now timestamptz := private.clock(); v_fresh boolean;
+begin
+  select * into v from private.players where id = p_player for update;
+  if v.locked_until > v_now or exists (select 1 from private.login_tries
+      where player_id = p_player and address = v_from and locked_until > v_now) then return 'locked'; end if;
+  if v.pin_hash = extensions.crypt(coalesce(p_pin, ''), v.pin_hash) then
+    delete from private.login_tries where player_id = p_player and address = v_from;
+    return 'ok';
+  end if;
+  insert into private.login_tries as l (player_id, address, tried_at) values (p_player, v_from, v_now)
+  on conflict (player_id, address) do update set tried_at = v_now,
+    failed = case when l.failed >= 4 then 0 else l.failed + 1 end,
+    locked_until = case when l.failed >= 4 then v_now + interval '15 minutes' end;
+  v_fresh := v.failed_since is null or v.failed_since < v_now - interval '15 minutes';
+  update private.players set failed = case when v_fresh then 1 when failed >= 49 then 0 else failed + 1 end,
+    failed_since = case when v_fresh then v_now else failed_since end,
+    locked_until = case when not v_fresh and failed >= 49 then v_now + interval '15 minutes' end
+  where id = p_player;
+  delete from private.login_tries where tried_at < v_now - interval '1 day';
+  return 'wrong';
+end $$;
+
+-- Results are final 24 hours after the last player's final day, so the organizer has time to fix mistakes.
+create or replace function private.finished(p_challenge int) returns boolean
+language sql stable as $$
+  select coalesce(bool_and(((c.end_date + 1)::timestamp at time zone p.tz) + interval '24 hours' <= private.clock()), false)
+  from private.players p join private.challenge c on c.id = p.challenge_id where c.id = p_challenge
+$$;
+
 create or replace function private.new_session(p_player uuid) returns text
 language plpgsql as $$
 declare v_token text := encode(extensions.gen_random_bytes(32), 'hex');
 begin
   insert into private.sessions (token_hash, player_id) values (private.hash_token(v_token), p_player);
+  delete from private.sessions where token_hash in (
+    select token_hash from private.sessions where player_id = p_player order by created_at desc, token_hash offset 10);
   return v_token;
 end $$;
 
 -- Everything the home screen shows. Push-ups past the daily goal are private:
 -- other players' numbers stop at the goal, and only 'my_extra' counts your own extras.
--- Extras decide the ranking only once the last player's final day is over.
+-- Extras decide the ranking only once the results are final.
 create or replace function private.board(p_me private.players) returns json
 language sql stable as $$
   with c as (select start_date, end_date, goal, invite_code, stake, rest_days, pot_on, currency, team from private.challenge where id = p_me.challenge_id),
   p as (select pl.*, private.today_for(pl.tz) as today from private.players pl where pl.challenge_id = p_me.challenge_id),
-  f as (select coalesce(min(p.today) > (select end_date from c), false) as final from p),
+  f as (select private.finished(p_me.challenge_id) as final),
   d as (select s.player_id, s.day, sum(s.reps)::int as total from private.sets s join p on p.id = s.player_id group by 1, 2),
   -- every challenge day that has begun for each player
   cal as (
@@ -169,7 +243,11 @@ language sql stable as $$
     'today', private.today_for(p_me.tz),
     'final', (select final from f),
     'pot_offer', (select c.pot_on and not p.in_pot and not p.pot_decided and p.today < c.start_date from p cross join c where p.id = p_me.id),
-    'my_extra', coalesce((select extra from stat where id = p_me.id), 0),
+    'my_extra', coalesce((select extra from stat where id = p_me.id), 0) - coalesce((select sum(greatest(h.total - c.goal, 0)) from c,
+       (select s.day, sum(s.reps) as total from private.sets s where s.player_id = p_me.id and s.created_at <= p_me.extras_hidden_at group by s.day) h
+       where h.day between c.start_date and c.end_date), 0),
+    'extras_hidden', p_me.extras_hidden_at is not null,
+    'password_reset', p_me.pin_temp,
     'seconds_left', extract(epoch from
        ((private.today_for(p_me.tz) + 1)::timestamp at time zone p_me.tz) - private.clock())::int,
     'challenge', (select json_build_object('start', start_date, 'end', end_date, 'goal', goal, 'stake', stake, 'currency', currency, 'pot_on', pot_on, 'team', team, 'rest_days', rest_days,
@@ -178,9 +256,9 @@ language sql stable as $$
     'players', (select json_agg(json_build_object(
        'id', p.id, 'name', p.name, 'face', (select f.version from private.faces f where f.player_id = p.id), 'tz', case when p.id = p_me.id then p.tz end, 'organizer', p.is_organizer, 'today', p.today,
        'sets', coalesce((select json_agg(json_build_object('id', s.id, 'reps',
-                  case when p.id = p_me.id then s.reps else least(s.reps, c.goal - s.before) end)
+                  case when p.id = p_me.id and s.created_at > coalesce(p_me.extras_hidden_at, '-infinity') then s.reps else least(s.reps, c.goal - s.before) end)
                   order by s.created_at, s.id)
-                from today_sets s where s.player_id = p.id and (p.id = p_me.id or s.before < c.goal)), '[]'::json),
+                from today_sets s where s.player_id = p.id and (s.before < c.goal or p.id = p_me.id and s.created_at > coalesce(p_me.extras_hidden_at, '-infinity'))), '[]'::json),
        'rank', place.rank, 'pot', p.in_pot, 'paid', p.in_pot and p.paid, 'pot_rank', case when p.in_pot then place.pot_rank end,
        'done', coalesce(stat.done, 0), 'missed', coalesce(stat.missed, 0), 'rests', coalesce(stat.rests, '[]'::json),
        'streak', coalesce(stat.streak, 0), 'total', coalesce(stat.total, 0),
@@ -190,9 +268,21 @@ language sql stable as $$
 $$;
 
 -- ---------- Functions the app calls ----------
-create or replace function private.add_player(p_challenge private.challenge, p_name text, p_pin text, p_tz text, p_pot boolean) returns json
+-- A sign-up that already went through, but whose answer got lost on the way back. Null if there is none.
+create or replace function private.same_request(p_request uuid, p_pin text) returns json
 language plpgsql as $$
-declare v_name text := regexp_replace(trim(coalesce(p_name, '')), '\s+', ' ', 'g'); v_me private.players;
+declare v private.players;
+begin
+  select * into v from private.players where request_id = p_request;
+  if not found then return null; end if;
+  if private.check_pin(v.id, p_pin) <> 'ok' then return private.err('login', 'That username and password don''t match.'); end if;
+  return json_build_object('token', private.new_session(v.id), 'board', private.board(v));
+end $$;
+
+drop function if exists private.add_player(private.challenge, text, text, text, boolean);
+create or replace function private.add_player(p_challenge private.challenge, p_name text, p_pin text, p_tz text, p_pot boolean, p_request uuid) returns json
+language plpgsql as $$
+declare v_name text := private.tidy(coalesce(p_name, '')); v_me private.players; v_from text := private.caller();
 begin
   if length(v_name) not between 1 and 20 then
     return private.err('name', 'Pick a name with 1 to 20 characters.'); end if;
@@ -208,37 +298,51 @@ begin
           where challenge_id = p_challenge.id and lower(name) = lower(x.name)) order by x.n limit 3) s)); end if;
   if (select count(*) from private.players where challenge_id = p_challenge.id) >= 50 then
     return private.err('full', 'This challenge is full.'); end if;
+  if (select count(*) from private.players where made_from = v_from and created_at > now() - interval '1 day') >= 60 then
+    return private.err('busy', 'Too many new players from this connection today. Try again tomorrow.'); end if;
+  update private.players set made_from = null where made_from is not null and created_at < now() - interval '2 days';
   p_pot := p_pot and p_challenge.pot_on;
   if p_pot and private.today_for(p_tz) >= p_challenge.start_date then
     return private.err('pot', 'The money pot closed when the challenge started. Untick it to join.'); end if;
-  insert into private.players (challenge_id, name, pin_hash, tz, in_pot, pot_decided, is_organizer)
-  values (p_challenge.id, v_name, extensions.crypt(p_pin, extensions.gen_salt('bf', 10)), p_tz, coalesce(p_pot, false), coalesce(p_pot, false),
+  insert into private.players (challenge_id, name, pin_hash, tz, in_pot, pot_decided, request_id, made_from, is_organizer)
+  values (p_challenge.id, v_name, extensions.crypt(p_pin, extensions.gen_salt('bf', 10)), p_tz, coalesce(p_pot, false), coalesce(p_pot, false), p_request, v_from,
           not exists (select 1 from private.players where challenge_id = p_challenge.id and is_organizer))
   returning * into v_me;
   return json_build_object('token', private.new_session(v_me.id), 'board', private.board(v_me));
 end $$;
 
 drop function if exists public.join_challenge(text, text, text, text);
-create or replace function public.join_challenge(p_code text, p_name text, p_pin text, p_tz text, p_pot boolean default false) returns json
+drop function if exists public.join_challenge(text, text, text, text, boolean);
+create or replace function public.join_challenge(p_code text, p_name text, p_pin text, p_tz text, p_pot boolean default false, p_request uuid default null) returns json
 language plpgsql security definer set search_path = '' as $$
-declare v_challenge private.challenge;
+declare v_challenge private.challenge; v_before json;
 begin
   select * into v_challenge from private.challenge
    where invite_code = upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g')) for update;  -- one join at a time
   if not found then
     return private.err('code', 'That invite code isn''t right. Check it with your organizer.'); end if;
-  return private.add_player(v_challenge, p_name, p_pin, p_tz, p_pot);
+  v_before := private.same_request(p_request, p_pin);
+  if v_before is not null then return v_before; end if;
+  -- Nobody joins once the last day is over for anyone, or the results would open up again.
+  if exists (select 1 from pg_catalog.pg_timezone_names where name = p_tz) and private.today_for(p_tz) > v_challenge.end_date
+     or exists (select 1 from private.players where challenge_id = v_challenge.id and private.today_for(tz) > v_challenge.end_date) then
+    return private.err('over', 'The challenge has finished.'); end if;
+  return private.add_player(v_challenge, p_name, p_pin, p_tz, p_pot, p_request);
 end $$;
 
 -- Start a new challenge for a whole calendar month. Whoever starts it is its organizer.
 drop function if exists public.create_challenge(date, text, text, text, boolean);
 drop function if exists public.create_challenge(date, text, text, text, boolean, int, text);
+drop function if exists public.create_challenge(date, text, text, text, boolean, int, text, text);
 create or replace function public.create_challenge(p_month date, p_name text, p_pin text, p_tz text, p_pot boolean default false,
-  p_stake int default null, p_currency text default null, p_team text default null) returns json
+  p_stake int default null, p_currency text default null, p_team text default null, p_request uuid default null) returns json
 language plpgsql security definer set search_path = '' as $$
 declare v_challenge private.challenge; v_start date := date_trunc('month', p_month)::date; v_today date; v_result json;
-  v_team text := regexp_replace(trim(p_team), '\s+', ' ', 'g');  -- null only from phones still on an older version of the app
+  v_team text := private.tidy(p_team);  -- null only from phones still on an older version of the app
+  v_from text := private.caller();
 begin
+  v_result := private.same_request(p_request, p_pin);
+  if v_result is not null then return v_result; end if;
   if not exists (select 1 from pg_catalog.pg_timezone_names where name = p_tz) then
     return private.err('tz', 'Your phone''s time zone wasn''t recognized.'); end if;
   v_today := private.today_for(p_tz);
@@ -250,15 +354,18 @@ begin
     return private.err('stake', 'Enter an amount from 1 to 10,000.'); end if;
   if p_stake is not null and coalesce(p_currency, '') not in ('PLN','EUR','USD','GBP','CHF','CZK','SEK','NOK','DKK','CAD','AUD') then
     return private.err('currency', 'Pick a currency from the list.'); end if;
+  if p_stake is not null and v_start <= v_today then
+    return private.err('stake', 'The money pot has to be set up before the challenge starts. Pick a later month, or go without a pot.'); end if;
   -- Anyone can start a challenge, so keep a lid on floods of fake ones.
-  if (select count(*) from private.challenge where created_at > now() - interval '1 day') >= 30
-     or (select count(*) from private.challenge) >= 1000 then
+  if (select count(*) from private.challenge where created_at > now() - interval '1 day') >= (case when v_from is null then 30 else 300 end)
+     or (select count(*) from private.challenge where made_from = v_from and created_at > now() - interval '1 day') >= 10
+     or (select count(*) from private.challenge) >= 5000 then
     return private.err('busy', 'Too many new challenges right now. Try again tomorrow.'); end if;
-  insert into private.challenge (start_date, end_date, goal, invite_code, pot_on, stake, currency, team)
+  insert into private.challenge (start_date, end_date, goal, invite_code, pot_on, stake, currency, team, made_from)
   values (v_start, (v_start + interval '1 month - 1 day')::date, 100, private.new_code(),
-    p_stake is not null, coalesce(p_stake, 100), case when p_stake is null then 'PLN' else p_currency end, v_team)
+    p_stake is not null, coalesce(p_stake, 100), case when p_stake is null then 'PLN' else p_currency end, v_team, v_from)
   returning * into v_challenge;
-  v_result := private.add_player(v_challenge, p_name, p_pin, p_tz, p_pot);
+  v_result := private.add_player(v_challenge, p_name, p_pin, p_tz, p_pot, p_request);
   if v_result->>'error' is not null then delete from private.challenge where id = v_challenge.id; end if;
   return v_result;
 end $$;
@@ -267,34 +374,30 @@ end $$;
 drop function if exists public.sign_in(text, text);
 create or replace function public.sign_in(p_name text, p_pin text, p_code text default null) returns json
 language plpgsql security definer set search_path = '' as $$
-declare v_me private.players; v_ids uuid[]; v_code text := upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g'));
+declare v_me private.players; v_ids uuid[]; v_code text := upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g')); v_check text;
 begin
   select array_agg(p.id) into v_ids from private.players p join private.challenge c on c.id = p.challenge_id
-   where lower(p.name) = lower(regexp_replace(trim(coalesce(p_name, '')), '\s+', ' ', 'g'))
+   where lower(p.name) = lower(private.tidy(coalesce(p_name, '')))
      and (v_code = '' or c.invite_code = v_code);
-  if v_ids is null then return private.err('login', 'That username and password don''t match.'); end if;
+  if v_ids is null then
+    perform extensions.crypt(coalesce(p_pin, ''), extensions.gen_salt('bf', 10));  -- takes as long as checking a real password
+    return private.err('login', 'That username and password don''t match.'); end if;
   if cardinality(v_ids) > 1 then
     return private.err('which', 'That name is used in more than one challenge. Add your invite code.'); end if;
-  select * into v_me from private.players where id = v_ids[1] for update;
-  if v_me.locked_until > private.clock() then
-    return private.err('locked', 'Too many wrong tries. Wait 15 minutes, or ask your organizer to reset your password.');
-  end if;
-  if v_me.pin_hash <> extensions.crypt(coalesce(p_pin, ''), v_me.pin_hash) then
-    update private.players set
-      failed = case when failed >= 4 then 0 else failed + 1 end,
-      locked_until = case when failed >= 4 then private.clock() + interval '15 minutes' end
-    where id = v_me.id;
-    return private.err('login', 'That username and password don''t match.');
-  end if;
-  update private.players set failed = 0, locked_until = null where id = v_me.id;
+  v_check := private.check_pin(v_ids[1], p_pin);
+  if v_check = 'locked' then return private.err('locked', 'Too many wrong tries. Wait 15 minutes, or ask your organizer to reset your password.'); end if;
+  if v_check <> 'ok' then return private.err('login', 'That username and password don''t match.'); end if;
+  select * into v_me from private.players where id = v_ids[1];
   return json_build_object('token', private.new_session(v_me.id), 'board', private.board(v_me));
 end $$;
 
 create or replace function public.sign_out(p_token text) returns json
-language sql security definer set search_path = '' as $$
+language plpgsql security definer set search_path = '' as $$
+begin
+  delete from private.push_phones where session_hash = private.hash_token(p_token);
   delete from private.sessions where token_hash = private.hash_token(p_token);
-  select json_build_object('ok', true);
-$$;
+  return json_build_object('ok', true);
+end $$;
 
 create or replace function public.get_board(p_token text) returns json
 language plpgsql security definer set search_path = '' as $$
@@ -315,6 +418,9 @@ begin
   v_day := private.today_for(v_me.tz);
   if v_day > (select end_date from private.challenge where id = v_me.challenge_id) then
     return private.err('over', 'The challenge has finished.'); end if;
+  if (select count(*) from private.sets where player_id = v_me.id and day = v_day) >= 200
+     and not exists (select 1 from private.sets where id = p_id) then
+    return private.err('reps', 'You can log up to 200 sets a day.'); end if;
   insert into private.sets (id, player_id, day, reps) values (p_id, v_me.id, v_day, p_reps)
   on conflict (id) do nothing;
   -- Reaching the goal after all gives the rest day back.
@@ -330,7 +436,9 @@ declare v_me private.players := private.whoami(p_token);
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
   delete from private.sets where id = p_id and player_id = v_me.id and day = private.today_for(v_me.tz)
-    and day <= (select end_date from private.challenge where id = v_me.challenge_id);
+    and day <= (select end_date from private.challenge where id = v_me.challenge_id)
+    and created_at > coalesce(v_me.extras_hidden_at, '-infinity');
+  if not found then return private.err('undo', 'That set can''t be undone any more.'); end if;
   return private.board(v_me);
 end $$;
 
@@ -370,7 +478,8 @@ begin
   elsif not exists (select 1 from private.rests where player_id = v_me.id and day = v_day) then
     if (select coalesce(sum(reps), 0) from private.sets where player_id = v_me.id and day = v_day) >= v_ch.goal then
       return private.err('rest', 'You''ve already done your 100 today.'); end if;
-    if (select count(*) from private.rests where player_id = v_me.id) >= v_ch.rest_days then
+    if (select count(*) from private.rests r where r.player_id = v_me.id and v_ch.goal >
+        (select coalesce(sum(s.reps), 0) from private.sets s where s.player_id = r.player_id and s.day = r.day)) >= v_ch.rest_days then
       return private.err('rest', 'You''ve used all your rest days this month.'); end if;
     insert into private.rests (player_id, day) values (v_me.id, v_day);
   end if;
@@ -380,7 +489,7 @@ end $$;
 -- Players can change their own name and password.
 create or replace function public.change_name(p_token text, p_name text) returns json
 language plpgsql security definer set search_path = '' as $$
-declare v_me private.players := private.whoami(p_token); v_name text := regexp_replace(trim(coalesce(p_name, '')), '\s+', ' ', 'g');
+declare v_me private.players := private.whoami(p_token); v_name text := private.tidy(coalesce(p_name, ''));
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
   if length(v_name) not between 1 and 20 then
@@ -395,25 +504,19 @@ end $$;
 -- Needs the current password, and wrong tries count towards the same lock as signing in.
 create or replace function public.change_password(p_token text, p_old text, p_new text) returns json
 language plpgsql security definer set search_path = '' as $$
-declare v_me private.players := private.whoami(p_token);
+declare v_me private.players := private.whoami(p_token); v_check text;
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
-  select * into v_me from private.players where id = v_me.id for update;
   if char_length(coalesce(p_new, '')) < 6 or octet_length(p_new) > 72 then
     return private.err('pin', 'Use a password with at least 6 characters.'); end if;
-  if v_me.locked_until > private.clock() then
-    return private.err('locked', 'Too many wrong tries. Wait 15 minutes, or ask your organizer to reset your password.'); end if;
-  if v_me.pin_hash <> extensions.crypt(coalesce(p_old, ''), v_me.pin_hash) then
-    update private.players set
-      failed = case when failed >= 4 then 0 else failed + 1 end,
-      locked_until = case when failed >= 4 then private.clock() + interval '15 minutes' end
-    where id = v_me.id;
-    return private.err('old', 'Your current password isn''t right.');
-  end if;
-  update private.players set pin_hash = extensions.crypt(p_new, extensions.gen_salt('bf', 10)), failed = 0, locked_until = null
+  v_check := private.check_pin(v_me.id, p_old);
+  if v_check = 'locked' then return private.err('locked', 'Too many wrong tries. Wait 15 minutes, or ask your organizer to reset your password.'); end if;
+  if v_check <> 'ok' then return private.err('old', 'Your current password isn''t right.'); end if;
+  update private.players set pin_hash = extensions.crypt(p_new, extensions.gen_salt('bf', 10)), pin_temp = false
    where id = v_me.id;
   delete from private.sessions where player_id = v_me.id and token_hash <> private.hash_token(p_token);
-  return private.board(v_me);
+  delete from private.push_phones where player_id = v_me.id and session_hash is distinct from private.hash_token(p_token);
+  return private.board(private.whoami(p_token));
 end $$;
 
 -- ---------- Profile photos ----------
@@ -463,10 +566,12 @@ end $$;
 -- ---------- Organizer only ----------
 create or replace function public.organizer_set_day(p_token text, p_player uuid, p_day date, p_total int) returns json
 language plpgsql security definer set search_path = '' as $$
-declare v_me private.players := private.whoami(p_token); v_tz text;
+declare v_me private.players := private.whoami(p_token); v_tz text; v_ch private.challenge;
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
   if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
+  if private.finished(v_me.challenge_id) then
+    return private.err('final', 'The results are final, so this can''t be changed any more.'); end if;
   select tz into v_tz from private.players where id = p_player and challenge_id = v_me.challenge_id;
   if v_tz is null then return private.err('player', 'That player is no longer in the challenge.'); end if;
   if p_total is null or p_total not between 0 and 5000 then
@@ -478,7 +583,10 @@ begin
   if p_total > 0 then
     insert into private.sets (id, player_id, day, reps) values (gen_random_uuid(), p_player, p_day, p_total);
   end if;
-  if p_total >= (select goal from private.challenge where id = v_me.challenge_id) then
+  -- A rest day stays on record and counts again if the total drops below the goal, unless the player has used them all since.
+  select * into v_ch from private.challenge where id = v_me.challenge_id;
+  if p_total < v_ch.goal and (select count(*) from private.rests r where r.player_id = p_player and v_ch.goal >
+      (select coalesce(sum(s.reps), 0) from private.sets s where s.player_id = r.player_id and s.day = r.day)) > v_ch.rest_days then
     delete from private.rests where player_id = p_player and day = p_day; end if;
   return private.board(v_me);
 end $$;
@@ -489,12 +597,15 @@ declare v_me private.players := private.whoami(p_token);
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
   if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
+  if p_player = v_me.id then return private.err('pin', 'Change your own password in your account menu.'); end if;
   if char_length(coalesce(p_pin, '')) < 6 or octet_length(p_pin) > 72 then
     return private.err('pin', 'Use a password with at least 6 characters.'); end if;
   update private.players set pin_hash = extensions.crypt(p_pin, extensions.gen_salt('bf', 10)),
-    failed = 0, locked_until = null where id = p_player and challenge_id = v_me.challenge_id;
+    failed = 0, locked_until = null, pin_temp = true, extras_hidden_at = clock_timestamp() where id = p_player and challenge_id = v_me.challenge_id;
   if not found then return private.err('player', 'That player is no longer in the challenge.'); end if;
-  if p_player <> v_me.id then delete from private.sessions where player_id = p_player; end if;
+  delete from private.login_tries where player_id = p_player;
+  delete from private.sessions where player_id = p_player;
+  delete from private.push_phones where player_id = p_player;
   return private.board(v_me);
 end $$;
 
@@ -504,14 +615,17 @@ declare v_me private.players := private.whoami(p_token);
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
   if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
+  if private.finished(v_me.challenge_id) then
+    return private.err('final', 'The results are final, so this can''t be changed any more.'); end if;
+  perform 1 from private.challenge where id = v_me.challenge_id for update;
   if p_player = v_me.id then return private.err('player', 'You can''t remove yourself.'); end if;
-  delete from private.players where id = p_player and challenge_id = v_me.challenge_id;
+  delete from private.players where id = p_player and challenge_id = v_me.challenge_id and not is_organizer;
   return private.board(v_me);
 end $$;
 
 create or replace function public.organizer_update_player(p_token text, p_player uuid, p_name text default null, p_paid boolean default null) returns json
 language plpgsql security definer set search_path = '' as $$
-declare v_me private.players := private.whoami(p_token); v_name text := regexp_replace(trim(p_name), '\s+', ' ', 'g');
+declare v_me private.players := private.whoami(p_token); v_name text := private.tidy(p_name);
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
   if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
@@ -534,6 +648,7 @@ declare v_me private.players := private.whoami(p_token);
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
   if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
+  perform 1 from private.challenge where id = v_me.challenge_id for update;
   if p_player = v_me.id or not exists (select 1 from private.players where id = p_player and challenge_id = v_me.challenge_id) then
     return private.err('player', 'That player is no longer in the challenge.'); end if;
   update private.players set is_organizer = false where id = v_me.id;
@@ -548,6 +663,8 @@ declare v_me private.players := private.whoami(p_token);
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
   if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
+  if private.finished(v_me.challenge_id) then
+    return private.err('final', 'The results are final, so this can''t be changed any more.'); end if;
   if p_player = v_me.id then
     return private.err('pot', 'Joining the pot is final for the organizer too.'); end if;
   update private.players set in_pot = false, paid = false where id = p_player and challenge_id = v_me.challenge_id;
@@ -558,7 +675,7 @@ end $$;
 -- Name the team, or rename it.
 create or replace function public.organizer_set_team(p_token text, p_team text) returns json
 language plpgsql security definer set search_path = '' as $$
-declare v_me private.players := private.whoami(p_token); v_team text := regexp_replace(trim(coalesce(p_team, '')), '\s+', ' ', 'g');
+declare v_me private.players := private.whoami(p_token); v_team text := private.tidy(coalesce(p_team, ''));
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
   if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
@@ -603,6 +720,7 @@ create table if not exists private.push_phones (
   welcomed boolean not null default false,
   created_at timestamptz not null default now()
 );
+alter table private.push_phones add column if not exists session_hash text;  -- which sign-in turned it on
 create index if not exists push_phones_player on private.push_phones (player_id);
 alter table private.push_config enable row level security;
 alter table private.push_phones enable row level security;
@@ -647,7 +765,7 @@ language plpgsql security definer set search_path = '' as $$
 declare v_me private.players := private.whoami(p_token); v private.push_phones;
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
-  update private.push_phones set lang = case when p_lang = 'pl' then 'pl' else 'en' end
+  update private.push_phones set lang = case when p_lang = 'pl' then 'pl' else 'en' end, session_hash = private.hash_token(p_token)
    where endpoint = p_endpoint and player_id = v_me.id returning * into v;
   return json_build_object('key', (select public_key from private.push_config where id = 1),
     'morning', coalesce(v.morning, false), 'evening', coalesce(v.evening, false));

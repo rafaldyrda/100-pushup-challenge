@@ -261,8 +261,8 @@ a.solid,.outline{text-decoration:none}
 .gate:not(.small,.sales)>h2{padding-top:12vh}
 .winner{padding:24px 0 60px}
 .winner h1{font-size:clamp(42px,13vw,62px);overflow-wrap:anywhere;color:var(--lime)}
-.winner p{margin-top:16px;font-size:18px}
-.winner p+p{margin-top:6px}
+.winner p{margin-top:16px;padding:8px 12px;background:#191919;font-size:18px}
+.winner p+p{margin-top:0;padding-top:0}
 .winner b{font-weight:700}
 form{display:grid;gap:16px;margin-top:22px}
 label{display:grid;gap:5px;font-weight:600}
@@ -324,3 +324,4 @@ dialog form{margin-top:14px}
 #toast:empty{display:none}
 @media (max-width:350px){.organize{width:calc(100% + 28px);margin:0 -14px;padding:8px 14px;font-size:15px}#app{padding-left:14px;padding-right:14px}.scene,.band{margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}header{gap:8px;margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}header p{font-size:17px}.plate{font-size:22px}.plate.sx{font-size:16px}thead th:nth-child(n+3){padding-left:9px}h2{font-size:29px}table{font-size:15px}thead th{font-size:12.500px;white-space:nowrap}th,td{padding-left:4px}th:first-child,td:first-child{width:22px;padding-left:5px}th:last-child,td:last-child{padding-right:5px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.sure{font-size:18px;line-height:1.35}
