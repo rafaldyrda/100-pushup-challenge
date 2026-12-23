@@ -265,7 +265,7 @@ function landing() {
   const buttons = `<div class="cta"><a class="solid" href="#join">${t("Join my friend's challenge")}</a><a class="outline" href="#start">${t("Start a new challenge")}</a><p class="quiet">${t("Free. No app store. Takes about a minute.")}</p></div>`;
 
   app.innerHTML = `<div class="gate sales"><div class="scene">${GYM}
-      <div class="top"><a class="link" href="#signin">${t("Sign in")}</a>${langSwitch()}</div>${brand()}${Athlete.svg}</div>
+      <div class="top"><a class="link" href="#signin">${t("Sign in")}</a>${langSwitch()}</div>${brand()}${Athlete.html}</div>
     <h2 class="headline">${t("Do {total} push-ups in one month.", { total }).replace("push-ups", '<span class="nb">push-ups</span>')} <em>${t("No gym. No gear. No excuses.")}</em></h2>
     <p class="lead-in">${t("100 a day, in small sets, with your friends watching. Can you do it, or do you just say you can?")}</p>
     ${invite ? `<p class="banner">${t("A friend challenged you. Your code is already filled in, so tap Join my friend's challenge.")}</p>` : ""}
@@ -496,7 +496,7 @@ function home() {
   ${after ? finish(order, me) : `
     <div class="ring${total >= c.goal ? " complete" : resting ? " resting" : ""}"><svg viewBox="0 0 200 200" aria-hidden="true"><circle class="disc" cx="100" cy="100" r="98"/><circle class="hub" cx="100" cy="100" r="73"/>${ring}</svg>
       <div class="count"><strong class="${total > 999 ? "long" : ""}">${num(total)}</strong><span>${total > c.goal ? t("Done, {n} extra", { n: num(total - c.goal) }) : total === c.goal ? t("Done for today") : resting ? t("Rest day") : t("{n} to go", { n: c.goal - total })}</span></div></div>`}
-    ${Athlete.svg}</div>
+    ${Athlete.html}</div>
   ${after ? "" : `<div class="day">
       ${board.password_reset ? `<p class="banner">${t("Your organizer set your password. Change it to one only you know.")} <button class="link" id="ownpass">${t("Change your password")}</button></p>` : ""}
     <p class="clock quiet">${timeLeft()}</p>

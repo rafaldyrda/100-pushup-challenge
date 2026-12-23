@@ -30,51 +30,38 @@ const GYM = (() => {
   </svg>`;
 })();
 
+// A 3D athlete, rendered frame by frame. still.webp is the top of the push-up, moves.webp has the way down
+// (3 across, 6 down). Going up plays the same frames backwards.
 const Athlete = (() => {
-  const TOE = [34, 121], HAND = [236, 122], ARM = 37, still = matchMedia("(prefers-reduced-motion: reduce)");
-  let depth = 0, queue = 0, start = 0, frame = 0, loop = false;
-  // Outline around two circles of different size: one tapered limb.
-  const limb = ([x1, y1], r1, [x2, y2], r2) => {
-    const a = Math.atan2(y2 - y1, x2 - x1), b = Math.acos((r1 - r2) / Math.max(Math.hypot(x2 - x1, y2 - y1), 1));
-    const at = (x, y, r, q) => `${(x + r * Math.cos(q)).toFixed(1)} ${(y + r * Math.sin(q)).toFixed(1)}`;
-    return `M${at(x1, y1, r1, a + b)}A${r1} ${r1} 0 1 1 ${at(x1, y1, r1, a - b)}L${at(x2, y2, r2, a - b)}A${r2} ${r2} 0 0 1 ${at(x2, y2, r2, a + b)}Z`;
+  const W = 900, H = 390, COLS = 3, FRAMES = 18, still = matchMedia("(prefers-reduced-motion: reduce)");
+  const base = new URL("athlete/", document.currentScript.src).href;
+  let depth = 0, queue = 0, start = 0, frame = 0, loop = false, moves = null;
+  const top = new Image();
+  top.onload = () => {
+    draw();
+    if (still.matches) return;
+    const m = new Image();      // the bigger file waits until the first picture is on screen
+    m.src = base + "moves.webp";
+    m.decode().then(() => { moves = m; if (loop) go(); }, () => {});
   };
-  const shape = (d, fill) => `<path d="${d}" fill="${fill}"/>`;
-  function arm(sh, hand, skin, sleeve) {
-    const dx = hand[0] - sh[0], dy = hand[1] - sh[1], d = Math.min(Math.hypot(dx, dy), ARM * 2 - .5), h = Math.sqrt(ARM * ARM - d * d / 4), l = Math.hypot(dx, dy);
-    const el = [(sh[0] + hand[0]) / 2 - dy / l * h, (sh[1] + hand[1]) / 2 + dx / l * h];   // elbow points back
-    const mid = [sh[0] + (el[0] - sh[0]) * .5, sh[1] + (el[1] - sh[1]) * .5];
-    return shape(limb(sh, 8.5, el, 6.2), skin) + shape(limb(el, 6.4, hand, 4), skin) + shape(limb(sh, 10, mid, 8.6), sleeve)
-      + `<path d="M${hand[0] - 5} 125.500q0-6 6-6h7q7 0 9 6z" fill="${skin}"/>`;
-  }
+  top.src = base + "still.webp";
   function draw() {
-    const g = document.getElementById("athlete");
-    if (!g) return;
-    const a = -(17.2 - 11.2 * depth) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
-    const on = (along, up = 0) => [TOE[0] + along * c + up * s, TOE[1] - 6 + along * s - up * c];
-    const ankle = on(8), knee = on(66, -1), hip = on(122, 5), waist = on(146, 3), chest = on(180, 1), sh = on(196, 0), neck = on(212, 5), head = on(227, 7);
-    const face = 6 - 4 * depth, deg = a * 180 / Math.PI;
-    g.innerHTML = `<ellipse cx="140" cy="126" rx="${118 + 6 * depth}" ry="5" fill="#000" opacity=".45"/>`
-      + arm([sh[0] + 7, sh[1] + 1], [HAND[0] + 10, 121], "#8d5a3c", "#b9b9b9")
-      + shape(limb([ankle[0] + 7, ankle[1] + 1], 5, [knee[0] + 4, knee[1] + 2], 7.5), "#8d5a3c")
-      + `<path d="M${TOE[0] - 5} 125.500q-3-13 1-22q7-3 11 3l-1 9q3 5 3 10z" fill="#d7ff00"/><path d="M${TOE[0] - 5} 125.500h14v-3h-14.500z" fill="#fff"/>`
-      + shape(limb(ankle, 5.6, on(38, 1), 8.6) + limb(on(38, 1), 8.6, knee, 7.8), "#b9774f")
-      + shape(limb(knee, 8, hip, 13), "#b9774f") + shape(limb(on(82, 0), 10.4, hip, 14), "#0f0f0f")
-      + shape(limb(hip, 13.6, waist, 12.4), "#0f0f0f") + shape(limb(on(134, 4), 13, chest, 16.5) + limb(chest, 16.5, sh, 12.5), "#fafafa")
-      + shape(limb(sh, 8, head, 7), "#b9774f")
-      + `<g transform="translate(${head[0].toFixed(1)} ${head[1].toFixed(1)}) rotate(${(deg + face + 12).toFixed(1)})"><ellipse rx="13" ry="10.500" fill="#b9774f"/><path d="M-13 2C-15-10-4-14 5-11.500 12-9 13-5 13-2 7-6 2-6-2-3-5 1-6 6-10 7Z" fill="#1c1210"/><ellipse cx="-2.500" cy="1.500" rx="2.400" ry="3" fill="#8d5a3c"/><path d="M-13.500-2Q-1-8.500 13-3.500" stroke="#d7ff00" stroke-width="3.400" fill="none"/></g>`
-      + arm(sh, HAND, "#b9774f", "#dedede");
+    const g = document.getElementById("athlete")?.getContext("2d"), i = Math.round(depth * (FRAMES - 1));
+    if (!g || !top.complete || !top.naturalWidth) return;
+    g.clearRect(0, 0, W, H);
+    if (i && moves) g.drawImage(moves, i % COLS * W, Math.floor(i / COLS) * H, W, H, 0, 0, W, H);
+    else g.drawImage(top, 0, 0, W, H);
   }
   function step(now) {
-    const time = loop ? 1900 : 620, k = Math.min((now - start) / time, 1);
+    const time = loop ? 1900 : 900, k = Math.min((now - start) / time, 1);
     depth = (1 - Math.cos(k * 2 * Math.PI)) / 2;
     draw();
     if (k === 1) { start = now; queue = Math.max(0, queue - 1); }
     frame = (queue || loop) && document.getElementById("athlete") ? requestAnimationFrame(step) : (depth = 0, draw(), 0);
   }
-  function go() { if (!frame && !still.matches) { start = performance.now(); frame = requestAnimationFrame(step); } }
+  function go() { if (!frame && moves && !still.matches) { start = performance.now(); frame = requestAnimationFrame(step); } }
   return {
-    svg: `<svg class="athlete" viewBox="14 32 268 98" aria-hidden="true"><g id="athlete"></g></svg>`,
+    html: `<canvas class="athlete" id="athlete" width="${W}" height="${H}" aria-hidden="true"></canvas>`,
     show(looping) { loop = looping; if (loop) go(); draw(); },
     reps(n) { queue = n; go(); }
   };

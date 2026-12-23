@@ -32,7 +32,7 @@ a{color:inherit}
 /* The gym */
 .scene{position:relative;margin:0 -20px;padding:calc(12px + env(safe-area-inset-top)) 20px 0;overflow:hidden;isolation:isolate}
 .gym{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
-.athlete{display:block;width:min(100%,390px);margin:0 auto;overflow:visible}
+.athlete{display:block;width:min(100% + 28px,470px);margin:0 0 0 50%;transform:translateX(-50%);aspect-ratio:900/390;pointer-events:none}
 header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:calc(-12px - env(safe-area-inset-top)) -20px 0;padding:calc(6px + env(safe-area-inset-top)) 20px 6px;background:var(--ink)}
 header p{flex:1;min-width:0;font-size:20px;font-weight:700;line-height:1.05;text-transform:uppercase}
 header #menu{flex:0 1 auto;max-width:32%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

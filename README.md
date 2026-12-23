@@ -43,7 +43,7 @@ Each challenge covers one calendar month and has its own invite code, players, s
 ## Inviting
 Every player has an **Invite friends** section on the tracking page. It shares a link that fills in the invite code. Only the organizer can replace the code.
 
-Shared links show a preview picture: `icons/share-en.jpg`, or `icons/share-pl.jpg` for invites sent in Polish, which go through `pl/index.html`. If the site moves to another address, update the full links in the `og:` lines of both pages. Chat apps keep old previews for a while, so give a changed picture a new file name.
+Shared links show a preview picture: `icons/share-en-2.jpg`, or `icons/share-pl-2.jpg` for invites sent in Polish, which go through `pl/index.html`. If the site moves to another address, update the full links in the `og:` lines of both pages. Chat apps keep old previews for a while, so give a changed picture a new file name.
 
 ## Installing on a phone
 After signing up or signing in from a phone's browser, players are asked to put the app on their Home Screen. Android gets an Install button. iPhones get the steps, because Apple doesn't let websites install themselves. The same option is in the menu behind the player's name until the app is installed.
@@ -75,3 +75,6 @@ The organizer sees a **Manage challenge** bar at the top of the home screen. Fro
 - To stop floods: 10 new challenges and 60 new players a day from one connection, and 200 sets a day per player. Connections are stored scrambled and cleared after two days.
 - The public key can only call the app's own functions. It can't read the tables.
 - Everyone in the group can see everyone's username and push-ups (up to 100 a day).
+
+## The athlete
+The man doing push-ups is a 3D figure, rendered in Blender and saved as pictures: `athlete/still.webp` (the top of the push-up) and `athlete/moves.webp` (18 steps of the way down). `scene.js` plays them. The body is based on the MakeHuman base mesh, whose assets are CC0, so no credit is required. If the pictures change, give them new file names.
