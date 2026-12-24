@@ -222,13 +222,15 @@ function route() {
 }
 addEventListener("hashchange", route);
 
+const TEAM_MAX = 50;     // the database has the same limit, in private.add_player
 const RULES = [
   ["100 a day", "Do them in one go or in small sets. Log each set with one tap."],
   ["Midnight is the deadline", "Your day runs midnight to midnight, in your own time zone."],
   ["3 rest days a month", "In real muscle pain? Tap Rest day. It counts as a completed day, just like doing 100, and shows in its own color."],
   ["Missed a day? Keep going", "The day shows as missed and your streak restarts, but you stay in."],
   ["Extras stay private", "100 is all you need. Nobody sees how many more you did. They only break a tie at the end."],
-  ["Most days wins", "Whoever has the most completed days that month wins the challenge. Rest days count."]
+  ["Most days wins", "Whoever has the most completed days that month wins the challenge. Rest days count."],
+  ["Up to {max} people per team", "Got more friends than that? Start a second team."]
 ];
 const POT_RULE = ["The {money} pot is a one-time offer", "It's optional, and you're asked once, right after you sign up. Join then or not at all, and joining is final. The best player in the pot takes it all. If it's still a tie after extras, they split it."];
 // What the database does: private.board ranks the pot by completed days, then by extras once the challenge is final.
@@ -248,7 +250,7 @@ const potRules = () => {
   const c = board.challenge, v = { money: money(c.stake), n: c.rest_days, day: niceDay(c.start) };
   return `<dl class="rules dark">${POT_RULES.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b, v)}</dd></div>`).join("")}</dl>`;
 };
-const rulesList = (rules = RULES) => `<dl class="rules dark">${rules.map(([a, b]) => `<div><dt>${t(a, a === POT_RULE[0] ? { money: money(board.challenge.stake) } : {})}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>`;
+const rulesList = (rules = RULES) => `<dl class="rules dark">${rules.map(([a, b]) => `<div><dt>${t(a, { max: TEAM_MAX, ...(a === POT_RULE[0] ? { money: money(board.challenge.stake) } : {}) })}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>`;
 
 function landing() {
   // The next challenge anyone can still start: the 1st of the coming month.
@@ -374,7 +376,7 @@ function gate(mode, message = "", askCode = false) {
   app.innerHTML = `<div class="gate small"><div class="scene">${GYM}
       <div class="top"><a class="link" href="#">${t("Back")}</a>${langSwitch()}</div>${brand()}</div>
     <h2>${t(join ? "Join a challenge" : start ? "Start a new challenge" : "Sign in")}</h2>
-    ${start ? `<p class="lead-in">${t("Pick a month. You'll be the organizer and get a code to share with friends.")}</p>` : ""}
+    ${start ? `<p class="lead-in">${t("Pick a month. You'll be the organizer and get a code to share with friends.")} ${t("Each team can have up to {max} people.", { max: TEAM_MAX })}</p>` : ""}
     ${ios && !fresh && !navigator.standalone ? `<p class="banner">${t("On iPhone, tap Share, then Add to Home Screen. Open the app from there before you sign in.")}</p>` : ""}
     <form novalidate>
       ${fresh ? `<label class="face-pick"><span class="face" style="--d:84px" data-initial="+">${faceDraft ? `<img src="${faceDraft.url}" alt="">` : ""}</span><span><b>${t(faceDraft ? "Change photo" : "Add your photo")}</b><small>${t("Optional. Everyone in your challenge can see it, next to your name.")}</small></span><input type="file" accept="image/*" id="facefile"></label>` : ""}
@@ -550,7 +552,7 @@ function home() {
   ${pot}
   ${pics}
   ${after ? "" : `<section class="band ${pot && !pics ? "dark" : "lime"} invite"><h2>${t("Invite friends")}</h2><button class="solid" id="invite">${t("Share invite")}</button>
-    <p class="quiet">${t(during ? "Anyone can still join. The days before they join count as missed." : "The more friends, the better the race. Your link fills in the code for them.")}</p></section>
+    <p class="quiet">${t(during ? "Anyone can still join. The days before they join count as missed." : "The more friends, the better the race. Your link fills in the code for them.")} ${t("Each team can have up to {max} people.", { max: TEAM_MAX })}</p></section>
   ${remindersBox()}`}
   <p class="foot"><button class="link" id="rules">${t("Read the rules")}</button></p>`;
 
@@ -1111,7 +1113,7 @@ function openAdmin() {
   const inPot = board.players.filter(p => p.pot);
   const team = `<h3>${t(c.team ? "Change the team name" : "Name your team")}</h3><form id="team" novalidate>${teamField(c.team || "")}<p class="error" role="alert"></p><button class="solid">${t("Save team name")}</button></form>`;
   open(t("Manage challenge"), `${c.team ? "" : team}
-    <h3>${t("Players ({n})", { n: board.players.length })}</h3>
+    <h3>${t("Players ({n} of {max})", { max: TEAM_MAX, n: board.players.length })}</h3>
     <p class="quiet">${t("Tap a player to fix a day, reset their password, rename or remove them.")}</p>
     <ul class="people">${board.players.map(p => {
       const notes = [t("Days: {done}, missed: {missed}, rest: {rests}", { ...p, rests: p.rests.length })];
