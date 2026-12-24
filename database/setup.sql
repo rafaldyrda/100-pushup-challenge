@@ -101,6 +101,7 @@ create unique index if not exists players_request on private.players (request_id
 alter table private.players add column if not exists made_from text;
 alter table private.challenge add column if not exists made_from text;
 -- When the organizer sets a player's password: the extras from before stay hidden, even from that account.
+alter table private.challenge add column if not exists frozen_at timestamptz;  -- frozen by the owner: players can look, but nothing can change
 alter table private.players add column if not exists extras_hidden_at timestamptz;
 alter table private.players add column if not exists pin_temp boolean not null default false;
 
@@ -179,6 +180,10 @@ begin
   return 'wrong';
 end $$;
 
+-- Frozen by the app's owner on the owner page.
+create or replace function private.frozen(p_challenge int) returns boolean
+language sql stable as $$ select exists (select 1 from private.challenge where id = p_challenge and frozen_at is not null) $$;
+
 -- Results are final 24 hours after the last player's final day, so the organizer has time to fix mistakes.
 create or replace function private.finished(p_challenge int) returns boolean
 language sql stable as $$
@@ -201,7 +206,7 @@ end $$;
 -- Extras decide the ranking only once the results are final.
 create or replace function private.board(p_me private.players) returns json
 language sql stable as $$
-  with c as (select start_date, end_date, goal, invite_code, stake, rest_days, pot_on, currency, team from private.challenge where id = p_me.challenge_id),
+  with c as (select start_date, end_date, goal, invite_code, stake, rest_days, pot_on, currency, team, frozen_at from private.challenge where id = p_me.challenge_id),
   p as (select pl.*, private.today_for(pl.tz) as today from private.players pl where pl.challenge_id = p_me.challenge_id),
   f as (select private.finished(p_me.challenge_id) as final),
   d as (select s.player_id, s.day, sum(s.reps)::int as total from private.sets s join p on p.id = s.player_id group by 1, 2),
@@ -242,7 +247,7 @@ language sql stable as $$
     'me', p_me.id,
     'today', private.today_for(p_me.tz),
     'final', (select final from f),
-    'pot_offer', (select c.pot_on and not p.in_pot and not p.pot_decided and p.today < c.start_date from p cross join c where p.id = p_me.id),
+    'pot_offer', (select c.pot_on and c.frozen_at is null and not p.in_pot and not p.pot_decided and p.today < c.start_date from p cross join c where p.id = p_me.id),
     'my_extra', coalesce((select extra from stat where id = p_me.id), 0) - coalesce((select sum(greatest(h.total - c.goal, 0)) from c,
        (select s.day, sum(s.reps) as total from private.sets s where s.player_id = p_me.id and s.created_at <= p_me.extras_hidden_at group by s.day) h
        where h.day between c.start_date and c.end_date), 0),
@@ -250,7 +255,7 @@ language sql stable as $$
     'password_reset', p_me.pin_temp,
     'seconds_left', extract(epoch from
        ((private.today_for(p_me.tz) + 1)::timestamp at time zone p_me.tz) - private.clock())::int,
-    'challenge', (select json_build_object('start', start_date, 'end', end_date, 'goal', goal, 'stake', stake, 'currency', currency, 'pot_on', pot_on, 'team', team, 'rest_days', rest_days,
+    'challenge', (select json_build_object('start', start_date, 'end', end_date, 'goal', goal, 'stake', stake, 'currency', currency, 'pot_on', pot_on, 'team', team, 'frozen', frozen_at is not null, 'rest_days', rest_days,
        'pot_open', private.today_for(p_me.tz) < start_date,
        'invite_code', invite_code) from c),
     'players', (select json_agg(json_build_object(
@@ -323,6 +328,7 @@ begin
     return private.err('code', 'That invite code isn''t right. Check it with your organizer.'); end if;
   v_before := private.same_request(p_request, p_pin);
   if v_before is not null then return v_before; end if;
+  if v_challenge.frozen_at is not null then return private.err('frozen', 'This team is frozen, so nobody can join right now.'); end if;
   -- Nobody joins once the last day is over for anyone, or the results would open up again.
   if exists (select 1 from pg_catalog.pg_timezone_names where name = p_tz) and private.today_for(p_tz) > v_challenge.end_date
      or exists (select 1 from private.players where challenge_id = v_challenge.id and private.today_for(tz) > v_challenge.end_date) then
@@ -413,6 +419,7 @@ language plpgsql security definer set search_path = '' as $$
 declare v_me private.players := private.whoami(p_token); v_day date;
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
   if p_id is null or p_reps is null or p_reps not between 1 and 500 then
     return private.err('reps', 'Enter a number from 1 to 500.'); end if;
   v_day := private.today_for(v_me.tz);
@@ -435,6 +442,7 @@ language plpgsql security definer set search_path = '' as $$
 declare v_me private.players := private.whoami(p_token);
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
   delete from private.sets where id = p_id and player_id = v_me.id and day = private.today_for(v_me.tz)
     and day <= (select end_date from private.challenge where id = v_me.challenge_id)
     and created_at > coalesce(v_me.extras_hidden_at, '-infinity');
@@ -448,6 +456,7 @@ language plpgsql security definer set search_path = '' as $$
 declare v_me private.players := private.whoami(p_token);
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
   select * into v_me from private.players where id = v_me.id for update;  -- two phones can't both answer
   if v_me.in_pot and not coalesce(p_in, false) then
     return private.err('pot', 'Joining the pot is final. Only the organizer can take you out.'); end if;
@@ -468,6 +477,7 @@ language plpgsql security definer set search_path = '' as $$
 declare v_me private.players := private.whoami(p_token); v_ch private.challenge; v_day date;
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
   perform 1 from private.players where id = v_me.id for update;  -- two phones can't both take the last one
   select * into v_ch from private.challenge where id = v_me.challenge_id;
   v_day := private.today_for(v_me.tz);
@@ -492,6 +502,7 @@ language plpgsql security definer set search_path = '' as $$
 declare v_me private.players := private.whoami(p_token); v_name text := private.tidy(coalesce(p_name, ''));
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
   if length(v_name) not between 1 and 20 then
     return private.err('name', 'Pick a name with 1 to 20 characters.'); end if;
   perform 1 from private.challenge where id = v_me.challenge_id for update;  -- one name change at a time
@@ -528,6 +539,7 @@ language plpgsql security definer set search_path = '' as $$
 declare v_me private.players := private.whoami(p_token); v_image bytea;
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
   if p_image is null then
     delete from private.faces where player_id = v_me.id;
     return private.board(v_me);
@@ -569,6 +581,7 @@ language plpgsql security definer set search_path = '' as $$
 declare v_me private.players := private.whoami(p_token); v_tz text; v_ch private.challenge;
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
   if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
   if private.finished(v_me.challenge_id) then
     return private.err('final', 'The results are final, so this can''t be changed any more.'); end if;
@@ -614,6 +627,7 @@ language plpgsql security definer set search_path = '' as $$
 declare v_me private.players := private.whoami(p_token);
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
   if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
   if private.finished(v_me.challenge_id) then
     return private.err('final', 'The results are final, so this can''t be changed any more.'); end if;
@@ -628,6 +642,7 @@ language plpgsql security definer set search_path = '' as $$
 declare v_me private.players := private.whoami(p_token); v_name text := private.tidy(p_name);
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
   if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
   perform 1 from private.challenge where id = v_me.challenge_id for update;
   if v_name is not null then
@@ -647,6 +662,7 @@ language plpgsql security definer set search_path = '' as $$
 declare v_me private.players := private.whoami(p_token);
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
   if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
   perform 1 from private.challenge where id = v_me.challenge_id for update;
   if p_player = v_me.id or not exists (select 1 from private.players where id = p_player and challenge_id = v_me.challenge_id) then
@@ -662,6 +678,7 @@ language plpgsql security definer set search_path = '' as $$
 declare v_me private.players := private.whoami(p_token);
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
   if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
   if private.finished(v_me.challenge_id) then
     return private.err('final', 'The results are final, so this can''t be changed any more.'); end if;
@@ -678,6 +695,7 @@ language plpgsql security definer set search_path = '' as $$
 declare v_me private.players := private.whoami(p_token); v_team text := private.tidy(coalesce(p_team, ''));
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
   if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
   if char_length(v_team) not between 1 and 30 then
     return private.err('team', 'Pick a team name with 1 to 30 characters.'); end if;
@@ -691,6 +709,7 @@ language plpgsql security definer set search_path = '' as $$
 declare v_me private.players := private.whoami(p_token);
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
   if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
   update private.challenge set invite_code = private.new_code() where id = v_me.challenge_id;
   return private.board(v_me);
@@ -734,7 +753,7 @@ language sql stable as $$
       coalesce((select sum(s.reps) from private.sets s where s.player_id = ph.player_id and s.day = l.at::date), 0)::int as total,
       exists (select 1 from private.rests r where r.player_id = ph.player_id and r.day = l.at::date) as resting
     from private.push_phones ph join private.players p on p.id = ph.player_id
-    join private.challenge c on c.id = p.challenge_id
+    join private.challenge c on c.id = p.challenge_id and c.frozen_at is null
     cross join lateral (select private.clock() at time zone p.tz as at) l
   ), k as (
     select x.*, case
@@ -857,7 +876,7 @@ begin
 end $$;
 
 -- ---------- Owner page (owner/) ----------
--- For the app's creator only. Shows how many people each team has: no player names, push-ups or extras.
+-- For the app's creator only. Shows how many people each team has: no player names except the organizer's, and no push-ups or extras.
 create table if not exists private.owner (
   id int primary key default 1 check (id = 1),
   pin_hash text,
@@ -941,22 +960,48 @@ begin
   return json_build_object('ok', true);
 end $$;
 
--- Every team with its number of players. "active" means they logged a set in the last 7 days.
+create or replace function private.owner_ok(p_owner text) returns boolean
+language sql stable as $$ select exists (select 1 from private.owner_sessions where token_hash = private.hash_token(p_owner) and expires_at > private.clock()) $$;
+
+-- Every team with its organizer and number of players. "active" means they logged a set in the last 7 days.
 create or replace function public.owner_teams(p_owner text) returns json
 language plpgsql security definer set search_path = '' as $$
 begin
-  if not exists (select 1 from private.owner_sessions where token_hash = private.hash_token(p_owner) and expires_at > private.clock()) then
-    return private.err('owner', 'Please sign in again.'); end if;
+  if not private.owner_ok(p_owner) then return private.err('owner', 'Please sign in again.'); end if;
   return json_build_object(
     'teams', (select count(*) from private.challenge),
     'players', (select count(*) from private.players),
     'active', (select count(distinct player_id) from private.sets where created_at > now() - interval '7 days'),
     'list', (select coalesce(json_agg(x order by x.start desc, x.players desc, x.id), '[]') from (
-      select c.id, c.team, c.start_date as start, c.end_date as "end", c.created_at as created,
+      select c.id, c.team, c.start_date as start, c.end_date as "end", c.created_at as created, c.frozen_at is not null as frozen,
+        (select p.name from private.players p where p.challenge_id = c.id and p.is_organizer) as organizer,
         (select count(*) from private.players p where p.challenge_id = c.id) as players,
         (select count(*) from private.players p where p.challenge_id = c.id and exists (
           select 1 from private.sets s where s.player_id = p.id and s.created_at > now() - interval '7 days')) as active
       from private.challenge c order by c.id desc limit 1000) x));
+end $$;
+
+-- A frozen team can still be looked at, but nobody can join, log or change anything, and it gets no reminders.
+create or replace function public.owner_freeze_team(p_owner text, p_team int, p_on boolean) returns json
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not private.owner_ok(p_owner) then return private.err('owner', 'Please sign in again.'); end if;
+  update private.challenge set frozen_at = case when p_on then coalesce(frozen_at, private.clock()) end where id = p_team;
+  if not found then return private.err('gone', 'That team no longer exists.'); end if;
+  return public.owner_teams(p_owner);
+end $$;
+
+-- Deletes a team with its players and everything of theirs. Needs the number of players the owner saw, in case someone just joined.
+create or replace function public.owner_delete_team(p_owner text, p_team int, p_players int) returns json
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not private.owner_ok(p_owner) then return private.err('owner', 'Please sign in again.'); end if;
+  perform 1 from private.challenge where id = p_team for update;
+  if not found then return private.err('gone', 'That team no longer exists.'); end if;
+  if (select count(*) from private.players where challenge_id = p_team) is distinct from p_players then
+    return private.err('changed', 'Someone just joined or left this team. Check it and try again.'); end if;
+  delete from private.challenge where id = p_team;
+  return public.owner_teams(p_owner);
 end $$;
 
 revoke all on all functions in schema private from public;
@@ -969,7 +1014,7 @@ begin
       'organizer_update_player','organizer_hand_over','organizer_new_code','organizer_remove_from_pot',
       'get_reminders','set_reminders','change_name','change_password',
       'set_face','get_faces','organizer_remove_face','organizer_set_team',
-      'owner_setup','owner_sign_in','owner_sign_out','owner_teams')
+      'owner_setup','owner_sign_in','owner_sign_out','owner_teams','owner_freeze_team','owner_delete_team')
   loop
     execute format('revoke all on function %s from public', f);
     execute format('grant execute on function %s to anon', f);

@@ -70,7 +70,7 @@ Players can keep a front, a side and a back photo from the start and from the en
 The organizer sees a **Manage challenge** bar at the top of the home screen. From there they can share the invite, get a new code, and open any player to mark the pot as paid, fix a day, rename them, reset their password, hand over the organizer role or remove them.
 
 ## Owner page
-`owner/` shows the app's creator every team and how many players it has. It shows no player names, push-ups or extras. It has its own password, which is not tied to a player account. Nothing in the app links to it.
+`owner/` shows the app's creator every team, its organizer's name and how many players it has. It shows no other player names, push-ups or extras. The owner can freeze a team (players can look, but nothing can change, and reminders stop) or delete it with all its players' data, which can't be undone. It has its own password, which is not tied to a player account. Nothing in the app links to it.
 
 To set or reset the password, run this in the Supabase SQL editor. It prints a code that works once, for 7 days. Open `owner/#setup=CODE` and choose a password. Never commit the code.
 

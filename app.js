@@ -520,13 +520,14 @@ function home() {
 
   // Each section below has a different background from the ones above and below it.
   app.innerHTML = `
-  <div class="scene">${GYM}<header><p>${before ? t("Starts {day}", { day: niceDay(c.start) }) : after ? t("Challenge finished") : t("Day {n} of {length}", { n, length })}</p>${langSwitch(true)}<button class="link" id="menu">${esc(me.name)}</button></header>${me.organizer ? `<button class="organize" id="admin"><span>${t("You're the organizer")}</span><b>${t("Manage challenge")}</b></button>` : ""}
-    ${c.team ? `<p class="team big" style="--n:${teamWidth(c.team)}">${esc(c.team)}</p>` : me.organizer && !after ? `<p class="team"><button class="link" id="nameteam">${t("Name your team")}</button></p>` : ""}
+  <div class="scene">${GYM}<header><p>${before ? t("Starts {day}", { day: niceDay(c.start) }) : after ? t("Challenge finished") : t("Day {n} of {length}", { n, length })}</p>${langSwitch(true)}<button class="link" id="menu">${esc(me.name)}</button></header>${me.organizer && !c.frozen ? `<button class="organize" id="admin"><span>${t("You're the organizer")}</span><b>${t("Manage challenge")}</b></button>` : ""}
+    ${c.team ? `<p class="team big" style="--n:${teamWidth(c.team)}">${esc(c.team)}</p>` : me.organizer && !after && !c.frozen ? `<p class="team"><button class="link" id="nameteam">${t("Name your team")}</button></p>` : ""}
   ${after ? finish(order, me) : `
     <div class="ring${total >= c.goal ? " complete" : resting ? " resting" : ""}"><svg viewBox="0 0 200 200" aria-hidden="true"><circle class="disc" cx="100" cy="100" r="98"/><circle class="hub" cx="100" cy="100" r="73"/>${ring}</svg>
       <div class="count"><strong class="${total > 999 ? "long" : ""}">${num(total)}</strong><span>${total > c.goal ? t("Done, {n} extra", { n: num(total - c.goal) }) : total === c.goal ? t("Done for today") : resting ? t("Rest day") : t("{n} to go", { n: c.goal - total })}</span></div></div>`}
     ${Athlete.html}</div>
-  ${after ? "" : `<div class="day">
+  ${c.frozen ? `<div class="day"><p class="banner"><b>${t("This team is frozen")}</b>${t("You can still look, but nobody can log push-ups or change anything right now.")}</p></div>` : ""}
+  ${after ? "" : `${c.frozen ? "" : `<div class="day">
       ${board.password_reset ? `<p class="banner">${t("Your organizer set your password. Change it to one only you know.")} <button class="link" id="ownpass">${t("Change your password")}</button></p>` : ""}
     <p class="clock quiet">${timeLeft()}</p>
     <div class="plates">${[10, 20, 25].map(r => `<button class="plate ${cls(r)}" data-reps="${r}" aria-label="${t("Add {n} push-ups", { n: r })}">+${r}</button>`).join("")}<button class="plate sx" id="other">${t("Other")}</button></div>
@@ -537,7 +538,7 @@ function home() {
       : `<div class="rest"><button class="outline" id="rest" ${restLeft > 0 ? "" : "disabled"}>${t("Rest day")}</button><span class="quiet">${t("For real muscle pain. {n} of {all} left this month.", { n: Math.max(0, restLeft), all: c.rest_days })}</span></div>` : ""}
     ${total >= c.goal && !before ? `<p class="banner">${t("100 is all you need. Extra push-ups are private and only count if there's a tie at the end.")}${board.my_extra ? ` <b>${t("Your extras this month: {n}", { n: num(board.my_extra) })}</b>` : ""}${board.extras_hidden ? " " + t(HIDDEN) : ""}</p>` : ""}
     ${before ? `<p class="banner">${t("You can practice now. Scoring starts on {day}, when everyone goes back to zero.", { day: niceDay(c.start) })}</p>` : ""}
-  </div>
+  </div>`}
   <section class="band white"><h2>${t("Today's race")}</h2><ol class="race">${race.map(p => `
     <li class="${p.id === me.id ? "me" : ""}"><div class="top">${who(p, 40, p.id === me.id ? " " + t("(you)") : "")}<b>${p.t < c.goal && p.rests.includes(p.today) ? `<small>${t("Rest day")}</small> ` : ""}${num(p.t)}${p.t >= c.goal ? check() : ""}</b></div>
     <div class="bar${p.t < c.goal && p.rests.includes(p.today) ? " resting" : ""}" aria-hidden="true">${bar(p.sets, c.goal)}</div></li>`).join("")}</ol></section>`}
@@ -551,7 +552,7 @@ function home() {
     <div class="key"><span><span class="squares"><i class="full"></i></span>${t("{goal} done", { goal: c.goal })}</span><span><span class="squares"><i style="--p:50%"></i></span>${t("In progress")}</span><span><span class="squares"><i class="miss" style="--p:40%"></i></span>${lang === "pl" ? t("Missed day") : "Missed"}</span><span><span class="squares"><i class="rested"></i></span>${t("Rest day")}</span></div></section>
   ${pot}
   ${pics}
-  ${after ? "" : `<section class="band ${pot && !pics ? "dark" : "lime"} invite"><h2>${t("Invite friends")}</h2><button class="solid" id="invite">${t("Share invite")}</button>
+  ${after || c.frozen ? "" : `<section class="band ${pot && !pics ? "dark" : "lime"} invite"><h2>${t("Invite friends")}</h2><button class="solid" id="invite">${t("Share invite")}</button>
     <p class="quiet">${t(during ? "Anyone can still join. The days before they join count as missed." : "The more friends, the better the race. Your link fills in the code for them.")} ${t("Each team can have up to {max} people.", { max: TEAM_MAX })}</p></section>
   ${remindersBox()}`}
   <p class="foot"><button class="link" id="rules">${t("Read the rules")}</button></p>`;
@@ -627,7 +628,7 @@ async function change(fn, args, done) {
   if (busy) return false;
   busy = true; app.querySelectorAll(".plates button, .undo button, #rest").forEach(b => b.disabled = true);
   try { accept(await call(fn, { p_token: store.get(), ...args })); if (done) toast(done); return true; }
-  catch (e) { handle(e); if (e.code === "undo") setTimeout(() => refresh(true)); return e.code; }
+  catch (e) { handle(e); if (e.code === "undo" || e.code === "frozen") setTimeout(() => refresh(true)); return e.code; }
   finally { busy = false; if (board) home(); }
 }
 async function log(reps) {

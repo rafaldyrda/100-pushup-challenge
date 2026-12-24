@@ -1,10 +1,15 @@
 "use strict";
-// The app creator's page: every team and how many players it has. It has its own password, separate from any player account.
+// The app creator's page: every team and how many players it has, with buttons to freeze or delete a team. It has its own password, separate from any player account.
 const cfg = window.APP_CONFIG, KEY = "pushups.owner", $ = s => document.querySelector(s), app = $("#app");
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const num = n => Number(n).toLocaleString(lang);
 const TEAM_MAX = 50;
-let memory = null, data = null;
+let memory = null, data = null, asking = null;    // asking: the team and what is about to be done to it
+let toastTimer;
+function toast(text) {
+  $("#toast").textContent = text; clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $("#toast").textContent = "", 4000);
+}
 const store = {
   get() { try { return localStorage.getItem(KEY); } catch { return memory; } },
   set(v) { memory = v; try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch {} }
@@ -63,6 +68,32 @@ function gate(setup, message = "") {
   };
 }
 
+// The buttons under a team, or the question that comes before freezing or deleting it.
+function actions(c) {
+  if (asking?.id !== c.id) return `<div class="do"><button class="link" data-do="${c.frozen ? "thaw" : "freeze"}" data-id="${c.id}">${t(c.frozen ? "Unfreeze" : "Freeze")}</button><button class="link danger" data-do="delete" data-id="${c.id}">${t("Delete")}</button></div>`;
+  const gone = asking.what === "delete";
+  return `<div class="sure" role="alert"><p><b>${t(gone ? "Delete this team for good?" : "Freeze this team?")}</b></p>
+    <p>${gone ? t("Players it will delete: {n}. Their push-ups, photos and pot entries go too. This can't be undone.", { n: num(c.players) }) : t("Players can still look, but nobody can join, log push-ups or change anything, and reminders stop. Days that pass still count as missed. You can unfreeze it any time.")}</p>
+    <button class="solid" data-do="yes" data-id="${c.id}">${t(gone ? "Yes, delete it" : "Yes, freeze it")}</button><button class="outline" data-do="no" data-id="${c.id}">${t("Cancel")}</button></div>`;
+}
+async function act(button) {
+  const id = +button.dataset.id, c = data.list.find(x => x.id === id), what = button.dataset.do;
+  const back = () => { show(); $(`[data-id="${id}"]`)?.focus({ preventScroll: true }); };
+  if (what === "freeze" || what === "delete") { asking = { id, what }; show(); $(`[data-do=no]`).focus({ preventScroll: true }); $(".sure").scrollIntoView({ block: "nearest" }); return; }
+  if (what === "no") { asking = null; return back(); }
+  const gone = what === "yes" && asking.what === "delete", token = store.get();
+  app.querySelectorAll("[data-do]").forEach(b => b.disabled = true);
+  try {
+    const r = await call(gone ? "owner_delete_team" : "owner_freeze_team", { p_owner: token, p_team: id, ...(gone ? { p_players: c.players } : { p_on: what === "yes" }) });
+    if (token !== store.get()) return;
+    data = r; asking = null; back(); toast(t(gone ? "Team deleted" : what === "yes" ? "Team frozen" : "Team unfrozen"));
+  } catch (e) {
+    if (token !== store.get()) return;
+    asking = null; back(); toast(e.message);
+    if (e.code) load();                  // the list on the screen was out of date
+  }
+}
+
 const day = (d, options) => new Date(d).toLocaleDateString(lang, options);
 function show() {
   const today = new Date(), iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
@@ -75,14 +106,16 @@ function show() {
       const name = day(start + "T00:00Z", { month: "long", year: "numeric", timeZone: "UTC" });
       return `<section><h2>${esc(name)}</h2><p class="quiet">${t(iso < start ? "Not started yet" : iso > list[0].end ? "Finished" : "Running now")}. ${t("Teams: {teams}, players: {players}", { teams: num(list.length), players: num(list.reduce((n, c) => n + c.players, 0)) })}</p>
         <ul class="teams-list">${list.map(c => `<li><b class="${c.team ? "" : "none"}">${c.team ? esc(c.team) : t("No team name yet")}</b>
-          <small>${t("Active: {n}. Created {day}.", { n: num(c.active), day: day(c.created, { day: "numeric", month: "short" }) })}</small>
-          <strong>${num(c.players)}<small>${t("of {max}", { max: TEAM_MAX })}</small></strong></li>`).join("")}</ul></section>`;
+          ${c.frozen ? `<em>${t("Frozen")}</em>` : ""}
+          <small>${c.organizer ? `${t("Organizer")}: ${esc(c.organizer)}<br>` : ""}${t("Active: {n}. Created {day}.", { n: num(c.active), day: day(c.created, { day: "numeric", month: "short" }) })}</small>
+          <strong>${num(c.players)}<small>${t("of {max}", { max: TEAM_MAX })}</small></strong>${actions(c)}</li>`).join("")}</ul></section>`;
     }).join("") || `<p class="lead-in">${t("No teams yet.")}</p>`}
     ${data.teams > data.list.length ? `<p class="quiet">${t("Showing the {n} newest teams.", { n: num(data.list.length) })}</p>` : ""}
     <p class="foot"><button class="link" id="again">${t("Refresh")}</button><button class="link" id="out">${t("Sign out")}</button></p>`;
   wire(show);
+  app.querySelectorAll("[data-do]").forEach(b => b.onclick = () => act(b));
   $("#again").onclick = async e => { e.target.disabled = true; await load(); };
-  $("#out").onclick = () => { const p_owner = store.get(); store.set(null); data = null; gate(); call("owner_sign_out", { p_owner }).catch(() => {}); };
+  $("#out").onclick = () => { const p_owner = store.get(); store.set(null); data = asking = null; gate(); call("owner_sign_out", { p_owner }).catch(() => {}); };
 }
 
 async function load() {
