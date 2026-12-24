@@ -54,7 +54,7 @@ function accept(b) {
 
 function handle(err) {
   if (err.code === "stale") return;
-  if (err.code === "session") { store.set(null); board = null; version++; locked = false; if (sheet.open) sheet.close(); history.replaceState(null, "", "#signin"); gate("in", err.message); }
+  if (err.code === "session") { store.set(null); board = null; dropFaces(); version++; locked = false; if (sheet.open) sheet.close(); history.replaceState(null, "", "#signin"); gate("in", err.message); }
   else toast(err.message || t("Something went wrong. Try again."));
 }
 
@@ -83,24 +83,45 @@ function retry(message) {
 
 // ---------- Profile photos ----------
 // Everyone in the challenge sees these. Until a photo has loaded, or if there is none, the initial shows.
-let faces = {}, facesBusy = false, faceDraft = null;    // faceDraft: picked on the sign-up form, sent after joining
+// They are kept on this phone, so opening the app doesn't download them again. Signing out erases them.
+const FACES = "faces", faceKey = (id, version) => new URL(`face/${id}/${encodeURIComponent(version)}`, location.href.split(/[?#]/)[0]).href;
+const savedFaces = async () => { try { return await caches.open(FACES); } catch { return null; } };     // null where the browser has no storage
+let faces = {}, facesTidy = false, facesBusy = false, facesAgain = false, faceDraft = null;    // faceDraft: picked on the sign-up form, sent after joining
 const face = (p, size) => { const f = p.face && faces[p.id]; return `<span class="face" ${size ? `style="--d:${size}px"` : ""} data-initial="${esc([...p.name][0].toUpperCase())}" aria-hidden="true">${f ? `<img src="${f.url}" alt="">` : ""}</span>`; };
 const who = (p, size, extra = "") => `<span class="who">${face(p, size)}<span class="name">${esc(p.name)}${extra}</span></span>`;
-const dropFaces = () => { Object.values(faces).forEach(f => URL.revokeObjectURL(f.url)); faces = {}; faceDraft = null; };
+const dropFaces = () => { Object.values(faces).forEach(f => URL.revokeObjectURL(f.url)); faces = {}; facesTidy = false; faceDraft = null; try { caches.delete(FACES).catch(() => {}); } catch {} };
 
 async function loadFaces() {
-  const token = store.get(), need = board.players.filter(p => p.face && faces[p.id]?.version !== p.face).map(p => p.id);
-  if (!need.length || facesBusy || !token) return;
+  const token = store.get(), wanted = board.players.filter(p => p.face);
+  let need = wanted.filter(p => faces[p.id]?.version !== p.face);
+  if (!need.length && facesTidy || !token) return;
+  if (facesBusy) { facesAgain = true; return; }     // a photo arrived while the others were loading
   facesBusy = true;
+  const show = (id, version, blob) => { if (faces[id]) URL.revokeObjectURL(faces[id].url); faces[id] = { version, url: URL.createObjectURL(blob) }; };
   try {
-    const r = await call("get_faces", { p_token: token, p_players: need });
+    const box = await savedFaces(), kept = await Promise.all(need.map(p => box?.match(faceKey(p.id, p.face)).then(r => r?.blob()).catch(() => null)));
+    if (token !== store.get()) return;
+    kept.forEach((blob, i) => { if (blob) show(need[i].id, need[i].face, blob); });
+    const found = kept.some(Boolean);
+    need = need.filter((p, i) => !kept[i]);
+    if (found && board && !busy) home();
+    const r = need.length ? await call("get_faces", { p_token: token, p_players: need.map(p => p.id) }) : { faces: [] };
     if (token !== store.get()) return;
     for (const f of r.faces) {
-      if (faces[f.id]) URL.revokeObjectURL(faces[f.id].url);
-      faces[f.id] = { version: f.version, url: URL.createObjectURL(new Blob([Uint8Array.from(atob(f.image), c => c.charCodeAt(0))], { type: "image/jpeg" })) };
+      const blob = new Blob([Uint8Array.from(atob(f.image), c => c.charCodeAt(0))], { type: "image/jpeg" });
+      show(f.id, f.version, blob);
+      await box?.put(faceKey(f.id, f.version), new Response(blob)).catch(() => {});
     }
-    if (board && !busy) home();
-  } catch {} finally { facesBusy = false; }      // tried again with the next refresh
+    // Forget photos that were changed or removed.
+    const current = new Set(Object.entries(faces).filter(([id]) => wanted.some(p => p.id === id)).map(([id, f]) => faceKey(id, f.version)));
+    for (const q of await box?.keys() || []) if (!current.has(q.url)) await box.delete(q);
+    facesTidy = true;
+    if (r.faces.length && board && !busy) home();
+  } catch {} finally {
+    facesBusy = false;      // tried again with the next refresh
+    if (token !== store.get()) { facesAgain = true; try { await caches.delete(FACES); } catch {} }      // signed out meanwhile
+    if (facesAgain) { facesAgain = false; if (board) loadFaces(); }
+  }
 }
 
 // Lets the player move and zoom, then gives back a small square JPEG (or null if they close the panel).
