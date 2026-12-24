@@ -37,12 +37,18 @@ function gate(setup, message = "") {
     <p class="lead-in">${t(setup ? "Choose a password for this page. Only you should know it." : "This page is only for the creator of the app.")}</p>
     <form novalidate><input type="text" name="username" value="owner" autocomplete="username" hidden>
       <label>${t(setup ? "New password" : "Password")}${setup ? `<small>${t("At least 10 characters. Don't reuse one from another account.")}</small>` : ""}
-        <input name="pin" type="password" maxlength="72" autocomplete="${setup ? "new" : "current"}-password" autocapitalize="none" spellcheck="false" required></label>
-      ${setup ? `<label>${t("Type it again")}<input name="again" type="password" maxlength="72" autocomplete="new-password" autocapitalize="none" spellcheck="false" required></label>` : ""}
+        <span class="secret"><input name="pin" type="password" maxlength="72" autocomplete="${setup ? "new" : "current"}-password" autocapitalize="none" autocorrect="off" spellcheck="false" required><button type="button" class="link" id="peek" aria-pressed="false">${t("Show")}</button></span></label>
+      ${setup ? `<label>${t("Type it again")}<input name="again" type="password" maxlength="72" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>` : ""}
       <p class="error" role="alert">${esc(message)}</p>
       <button class="solid">${t(setup ? "Save password" : "Sign in")}</button></form>`;
   wire(() => gate(setup));
   const form = $("form");
+  // Shows or hides what was typed, in both boxes when choosing a password.
+  $("#peek").onclick = e => {
+    const show = form.elements.pin.type === "password";
+    ["pin", "again"].forEach(n => { if (form.elements[n]) form.elements[n].type = show ? "text" : "password"; });
+    e.target.textContent = t(show ? "Hide" : "Show"); e.target.setAttribute("aria-pressed", show);
+  };
   form.onsubmit = async e => {
     e.preventDefault();
     const button = $("button.solid"), pin = form.elements.pin.value;

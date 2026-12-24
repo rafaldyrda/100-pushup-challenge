@@ -917,7 +917,7 @@ begin
   if char_length(coalesce(p_pin, '')) < 10 or octet_length(p_pin) > 72 then
     return private.err('pin', 'Use a password with at least 10 characters.'); end if;
   update private.owner set pin_hash = extensions.crypt(p_pin, extensions.gen_salt('bf', 11)), setup_hash = null, setup_until = null where id = 1;
-  delete from private.owner_sessions;
+  delete from private.owner_sessions where token_hash is not null;  -- all of them; Supabase refuses a delete without a where
   return private.owner_session();
 end $$;
 
