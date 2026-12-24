@@ -470,6 +470,12 @@ function timeLeft() {
   return h ? t("{h} hr {m} min until midnight", { h, m: m % 60 }) : t("{m} min until midnight", { m });
 }
 
+// How many letters the widest line of the team name has, so the headline can fill the screen. Longer names take two lines.
+const teamWidth = name => {
+  if (name.length <= 13) return Math.max(name.length, 6);
+  const words = name.split(" ");
+  return Math.min(...words.map((_, i) => Math.max(words.slice(0, i + 1).join(" ").length, words.slice(i + 1).join(" ").length)));
+};
 function home() {
   const focused = app.contains(document.activeElement) && document.activeElement.id;
   const { challenge: c, players } = board, me = players.find(p => p.id === board.me);
@@ -492,7 +498,7 @@ function home() {
   // Each section below has a different background from the ones above and below it.
   app.innerHTML = `
   <div class="scene">${GYM}<header><p>${before ? t("Starts {day}", { day: niceDay(c.start) }) : after ? t("Challenge finished") : t("Day {n} of {length}", { n, length })}</p>${langSwitch(true)}<button class="link" id="menu">${esc(me.name)}</button></header>${me.organizer ? `<button class="organize" id="admin"><span>${t("You're the organizer")}</span><b>${t("Manage challenge")}</b></button>` : ""}
-    ${c.team ? `<p class="team">${esc(c.team)}</p>` : me.organizer && !after ? `<p class="team"><button class="link" id="nameteam">${t("Name your team")}</button></p>` : ""}
+    ${c.team ? `<p class="team big" style="--n:${teamWidth(c.team)}">${esc(c.team)}</p>` : me.organizer && !after ? `<p class="team"><button class="link" id="nameteam">${t("Name your team")}</button></p>` : ""}
   ${after ? finish(order, me) : `
     <div class="ring${total >= c.goal ? " complete" : resting ? " resting" : ""}"><svg viewBox="0 0 200 200" aria-hidden="true"><circle class="disc" cx="100" cy="100" r="98"/><circle class="hub" cx="100" cy="100" r="73"/>${ring}</svg>
       <div class="count"><strong class="${total > 999 ? "long" : ""}">${num(total)}</strong><span>${total > c.goal ? t("Done, {n} extra", { n: num(total - c.goal) }) : total === c.goal ? t("Done for today") : resting ? t("Rest day") : t("{n} to go", { n: c.goal - total })}</span></div></div>`}
