@@ -323,7 +323,7 @@ const POLISH = {
   "Share invite": "Wyślij zaproszenie",
   "I challenge you to do 100 push-ups a day for the entire month of {month}.": "Rzucam Ci wyzwanie: 100 pompek dziennie przez cały {month}.",
   "No gym. No excuses. Miss a day and everyone on the team sees it.": "Bez siłowni. Bez wymówek. Opuścisz dzień, a zobaczy to cała drużyna.",
-  "Do you have the balls to do it? Show it!": "Masz jaja, żeby to zrobić? Pokaż!",
+  "Do you have the balls to do it? Prove it!": "Masz jaja, żeby to zrobić? Udowodnij!",
   "Join \"{team}\" before {day}:": "Dołącz do drużyny „{team}” przed {day}:",
   "Join me before {day}:": "Dołącz do mnie przed {day}:",
   "Join \"{team}\" now:": "Dołącz teraz do drużyny „{team}”:",

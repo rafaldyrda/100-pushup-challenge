@@ -990,7 +990,7 @@ async function shareInvite() {
   const join = board.today < c.start ? t(c.team ? "Join \"{team}\" before {day}:" : "Join me before {day}:", { team: c.team, day: niceDay(c.start) }) : t(c.team ? "Join \"{team}\" now:" : "Join now:", { team: c.team });
   const text = t("I challenge you to do 100 push-ups a day for the entire month of {month}.", { month })
     + "\n\n" + t("No gym. No excuses. Miss a day and everyone on the team sees it.")
-    + "\n\n" + t("Do you have the balls to do it? Show it!")
+    + "\n\n" + t("Do you have the balls to do it? Prove it!")
     + `\n\n${join} ${link}\n${t("Invite code: {code}", { code: c.invite_code })}`;
   try {
     if (navigator.share) return await navigator.share({ text });
