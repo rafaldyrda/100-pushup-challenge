@@ -856,6 +856,109 @@ begin
   end if;
 end $$;
 
+-- ---------- Owner page (owner/) ----------
+-- For the app's creator only. Shows how many people each team has: no player names, push-ups or extras.
+create table if not exists private.owner (
+  id int primary key default 1 check (id = 1),
+  pin_hash text,
+  setup_hash text,             -- one-time setup code, scrambled
+  setup_until timestamptz
+);
+create table if not exists private.owner_sessions (
+  token_hash text primary key,
+  expires_at timestamptz not null
+);
+create table if not exists private.owner_tries (
+  address text primary key,
+  failed int not null default 1,
+  locked_until timestamptz,
+  tried_at timestamptz not null
+);
+alter table private.owner enable row level security;
+alter table private.owner_sessions enable row level security;
+alter table private.owner_tries enable row level security;
+
+-- True if this connection has had 5 wrong tries and has to wait.
+create or replace function private.owner_locked() returns boolean
+language sql stable as $$
+  select exists (select 1 from private.owner_tries where address = coalesce(private.caller(), '') and locked_until > private.clock())
+$$;
+
+create or replace function private.owner_wrong() returns void
+language sql as $$
+  insert into private.owner_tries as o (address, tried_at) values (coalesce(private.caller(), ''), private.clock())
+  on conflict (address) do update set tried_at = private.clock(),
+    failed = case when o.failed >= 4 then 0 else o.failed + 1 end,
+    locked_until = case when o.failed >= 4 then private.clock() + interval '15 minutes' end;
+  delete from private.owner_tries where tried_at < private.clock() - interval '1 day';
+$$;
+
+create or replace function private.owner_session() returns json
+language plpgsql as $$
+declare v_token text := encode(extensions.gen_random_bytes(32), 'hex');
+begin
+  delete from private.owner_sessions where expires_at < private.clock();
+  delete from private.owner_tries where address = coalesce(private.caller(), '');
+  insert into private.owner_sessions (token_hash, expires_at) values (private.hash_token(v_token), private.clock() + interval '30 days');
+  return json_build_object('token', v_token);
+end $$;
+
+-- Sets the owner's password. Needs the setup code, which works once.
+create or replace function public.owner_setup(p_code text, p_pin text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v private.owner;
+begin
+  if private.owner_locked() then return private.err('locked', 'Too many wrong tries. Wait 15 minutes.'); end if;
+  select * into v from private.owner where id = 1 for update;
+  if v.setup_hash is null or v.setup_until < private.clock() or v.setup_hash <> private.hash_token(p_code) then
+    perform private.owner_wrong();
+    return private.err('code', 'This setup link has expired or was already used.');
+  end if;
+  if char_length(coalesce(p_pin, '')) < 10 or octet_length(p_pin) > 72 then
+    return private.err('pin', 'Use a password with at least 10 characters.'); end if;
+  update private.owner set pin_hash = extensions.crypt(p_pin, extensions.gen_salt('bf', 11)), setup_hash = null, setup_until = null where id = 1;
+  delete from private.owner_sessions;
+  return private.owner_session();
+end $$;
+
+create or replace function public.owner_sign_in(p_pin text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_hash text;
+begin
+  if private.owner_locked() then return private.err('locked', 'Too many wrong tries. Wait 15 minutes.'); end if;
+  select pin_hash into v_hash from private.owner where id = 1 for update;
+  if v_hash is null or v_hash <> extensions.crypt(coalesce(p_pin, ''), v_hash) then
+    perform private.owner_wrong();
+    return private.err('pin', 'That password isn''t right.');
+  end if;
+  return private.owner_session();
+end $$;
+
+create or replace function public.owner_sign_out(p_owner text) returns json
+language plpgsql security definer set search_path = '' as $$
+begin
+  delete from private.owner_sessions where token_hash = private.hash_token(p_owner);
+  return json_build_object('ok', true);
+end $$;
+
+-- Every team with its number of players. "active" means they logged a set in the last 7 days.
+create or replace function public.owner_teams(p_owner text) returns json
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from private.owner_sessions where token_hash = private.hash_token(p_owner) and expires_at > private.clock()) then
+    return private.err('owner', 'Please sign in again.'); end if;
+  return json_build_object(
+    'teams', (select count(*) from private.challenge),
+    'players', (select count(*) from private.players),
+    'active', (select count(distinct player_id) from private.sets where created_at > now() - interval '7 days'),
+    'list', (select coalesce(json_agg(x order by x.start desc, x.players desc, x.id), '[]') from (
+      select c.id, c.team, c.start_date as start, c.end_date as "end", c.created_at as created,
+        (select count(*) from private.players p where p.challenge_id = c.id) as players,
+        (select count(*) from private.players p where p.challenge_id = c.id and exists (
+          select 1 from private.sets s where s.player_id = p.id and s.created_at > now() - interval '7 days')) as active
+      from private.challenge c order by c.id desc limit 1000) x));
+end $$;
+
 revoke all on all functions in schema private from public;
 do $$
 declare f regprocedure;
@@ -865,7 +968,8 @@ begin
       'undo_set','set_pot','set_rest','organizer_set_day','organizer_reset_pin','organizer_remove_player',
       'organizer_update_player','organizer_hand_over','organizer_new_code','organizer_remove_from_pot',
       'get_reminders','set_reminders','change_name','change_password',
-      'set_face','get_faces','organizer_remove_face','organizer_set_team')
+      'set_face','get_faces','organizer_remove_face','organizer_set_team',
+      'owner_setup','owner_sign_in','owner_sign_out','owner_teams')
   loop
     execute format('revoke all on function %s from public', f);
     execute format('grant execute on function %s to anon', f);

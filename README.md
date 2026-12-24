@@ -69,6 +69,18 @@ Players can keep a front, a side and a back photo from the start and from the en
 ## Organizer tools
 The organizer sees a **Manage challenge** bar at the top of the home screen. From there they can share the invite, get a new code, and open any player to mark the pot as paid, fix a day, rename them, reset their password, hand over the organizer role or remove them.
 
+## Owner page
+`owner/` shows the app's creator every team and how many players it has. It shows no player names, push-ups or extras. It has its own password, which is not tied to a player account. Nothing in the app links to it.
+
+To set or reset the password, run this in the Supabase SQL editor. It prints a code that works once, for 7 days. Open `owner/#setup=CODE` and choose a password. Never commit the code.
+
+```sql
+with c as (select encode(extensions.gen_random_bytes(24), 'hex') as code),
+     s as (insert into private.owner (id, setup_hash, setup_until) select 1, private.hash_token(code), now() + interval '7 days' from c
+           on conflict (id) do update set setup_hash = excluded.setup_hash, setup_until = excluded.setup_until)
+select code from c;
+```
+
 ## Security notes
 - Passwords (at least 6 characters) are stored hashed. Players who joined early may still use a 6-digit PIN as their password. Five wrong tries block that name for 15 minutes on the connection they came from. Fifty from anywhere block it everywhere.
 - When the organizer resets someone's password, that player's earlier extras are hidden, even from the account itself, so nobody can sign in as them to look. They still count in a tie.
