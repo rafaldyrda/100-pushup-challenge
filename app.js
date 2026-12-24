@@ -986,7 +986,12 @@ sheet.addEventListener("close", () => $("iframe", sheet)?.remove());
 // Opens the phone's share menu. Where there is none, copies the invite and shows it.
 async function shareInvite() {
   const c = board.challenge, link = new URL(lang === "pl" ? "pl/" : "./", location.href.split(/[?#]/)[0]) + "#invite=" + c.invite_code;   // pl/ has the Polish preview
-  const text = t(c.team ? "Join my team, {team}, for 100 push-ups a day, all of {month}: {link}\nInvite code: {code}" : "Join my 100 Pushups a Day Challenge for all of {month}: {link}\nInvite code: {code}", { team: c.team, month: lang === "pl" ? monthName(c.start).toLowerCase() : monthName(c.start), link, code: c.invite_code });
+  const month = lang === "pl" ? monthName(c.start).toLowerCase() : monthName(c.start);
+  const join = board.today < c.start ? t(c.team ? "Join \"{team}\" before {day}:" : "Join me before {day}:", { team: c.team, day: niceDay(c.start) }) : t(c.team ? "Join \"{team}\" now:" : "Join now:", { team: c.team });
+  const text = t("I challenge you to do 100 push-ups a day for the entire month of {month}.", { month })
+    + "\n\n" + t("No gym. No excuses. Miss a day and everyone on the team sees it.")
+    + "\n\n" + t("Do you have the balls to do it? Show it!")
+    + `\n\n${join} ${link}\n${t("Invite code: {code}", { code: c.invite_code })}`;
   try {
     if (navigator.share) return await navigator.share({ text });
     await navigator.clipboard.writeText(text); toast(t("Invite copied"));
