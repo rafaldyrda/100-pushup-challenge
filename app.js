@@ -232,6 +232,7 @@ const RULES = [
   ["Most days wins", "Whoever has the most completed days that month wins the challenge. Rest days count."],
   ["Up to {max} people per team", "Got more friends than that? Start a second team."]
 ];
+const TIMES_RULE = ["Set times are visible", "Your team can see when you logged each set. One set can be up to 100, and once your 100 is done you can add up to 100 extras every 10 minutes."];
 const LEAVE_RULE = ["Leaving is final", "You can leave at any time, but you can't come back to the same team. Your name stays in the standings, marked as left."];
 const POT_RULE = ["The {money} pot is a one-time offer", "It's optional, and you're asked once, right after you sign up. Join then or not at all, and joining is final. The best player in the pot takes it all. If it's still a tie after extras, they split it."];
 // What the database does: private.board ranks the pot by completed days, then by extras once the challenge is final.
@@ -285,7 +286,7 @@ function landing() {
     ["I don't have time.", "You have time to scroll your phone, so you have time for 10 push-ups. A few short sets a day is all it takes."],
     ["What if I fall behind?", "Then get back up. Someone who comes back after a bad day beats someone who quits."],
     ["What does it cost?", "Nothing. The app is free. So money isn't your excuse either."],
-    ["Can't people just lie?", "They can. But they'd have to lie to their friends' faces, every day, for a month. Would you?"]
+    ["Can't people just lie?", "They can try. But everyone sees when each set was logged, and they'd have to lie to their friends' faces, every day, for a month. Would you?"]
   ];
   const buttons = `<div class="cta"><a class="solid" href="#join">${t("Join my friend's challenge")}</a><a class="outline" href="#start">${t("Start a new challenge")}</a><p class="quiet">${t("Free. No app store. Takes about a minute.")}</p></div>`;
 
@@ -542,12 +543,12 @@ function home() {
     ${total >= c.goal && !before ? `<p class="banner">${t("100 is all you need. Extra push-ups are private and only count if there's a tie at the end.")}${board.my_extra ? ` <b>${t("Your extras this month: {n}", { n: num(board.my_extra) })}</b>` : ""}${board.extras_hidden ? " " + t(HIDDEN) : ""}</p>` : ""}
     ${before ? `<p class="banner">${t("You can practice now. Scoring starts on {day}, when everyone goes back to zero.", { day: niceDay(c.start) })}</p>` : ""}
   </div>`}
-  <section class="band white"><h2>${t("Today's race")}</h2><ol class="race">${race.map(p => `
-    <li class="${p.id === me.id ? "me" : ""}"><div class="top">${who(p, 40, p.id === me.id ? " " + t("(you)") : "")}<b>${p.t < c.goal && p.rests.includes(p.today) ? `<small>${t("Rest day")}</small> ` : ""}${num(p.t)}${p.t >= c.goal ? check() : ""}</b></div>
+  <section class="band white"><h2>${t("Today's race")}</h2><p class="quiet">${t("Tap a player to see when they logged each set.")}</p><ol class="race">${race.map(p => `
+    <li class="${p.id === me.id ? "me" : ""}"><button class="top" data-sets="${p.id}">${who(p, 40, p.id === me.id ? " " + t("(you)") : "")}<b>${p.t < c.goal && p.rests.includes(p.today) ? `<small>${t("Rest day")}</small> ` : ""}${num(p.t)}${p.t >= c.goal ? check() : ""}</b></button>
     <div class="bar${p.t < c.goal && p.rests.includes(p.today) ? " resting" : ""}" aria-hidden="true">${bar(p.sets, c.goal)}</div></li>`).join("")}</ol></section>`}
   <section class="band lime"><h2>${t("{month} standings", { month: monthName(c.start) })}</h2>
     <table><thead><tr><th><span aria-label="${t("Rank")}"></span></th>${["Player", "Days", "Streak", "Missed"].map(h => `<th>${t(h)}</th>`).join("")}</tr></thead><tbody>${order.map(p => {
-      return `<tr class="${p.left ? "gone " : ""}${p.id === me.id ? "me " : ""}${p.rank === 1 && p.done ? "lead" : ""}"><td>${p.left ? "" : p.rank}</td><th scope="row">${who(p, 32, p.left ? ` <small class="left">${t("Left")}</small>` : "")}</th><td>${p.done}</td><td>${p.streak}</td><td>${p.missed}</td></tr>`; }).join("")}</tbody></table>
+      return `<tr class="${p.left ? "gone " : ""}${p.id === me.id ? "me " : ""}${p.rank === 1 && p.done ? "lead" : ""}"><td>${p.left ? "" : p.rank}</td><th scope="row"><button data-sets="${p.id}">${who(p, 32, p.left ? ` <small class="left">${t("Left")}</small>` : "")}</button></th><td>${p.done}</td><td>${p.streak}</td><td>${p.missed}</td></tr>`; }).join("")}</tbody></table>
     <p class="quiet" style="margin-top:10px">${t("Most completed days wins, and rest days count. If it's a tie at the end, extra push-ups decide.")}</p></section>
   <section class="band dark"><h2>${t("The month")}</h2><div class="months">
     <div class="scale" style="--n:${length}" aria-hidden="true">${[1, 8, 15, 22, 29].filter(d => d <= length).map(d => `<span style="grid-column:${d}">${d}</span>`).join("")}</div>
@@ -578,6 +579,7 @@ function home() {
   $("#menu").onclick = openMenu;
   if ($("#admin")) $("#admin").onclick = openAdmin;
   if ($("#nameteam")) $("#nameteam").onclick = openAdmin;
+  app.querySelectorAll("[data-sets]").forEach(b => b.onclick = () => openSets(b.dataset.sets));
   app.querySelectorAll("[data-reps]").forEach(b => b.onclick = () => log(+b.dataset.reps));
   if ($("#other")) $("#other").onclick = openOther;
   if ($("#ownpass")) $("#ownpass").onclick = openMyPassword;
@@ -1000,11 +1002,34 @@ function open(title, html) {
 sheet.addEventListener("click", e => { if (e.target === sheet && !locked) sheet.close(); });
 sheet.addEventListener("cancel", e => { if (locked) e.preventDefault(); });
 
+// When a player logged each set, newest day first. The database leaves out everything above 100 a day.
+let setsFor = null;
+async function openSets(id) {
+  const p = board.players.find(x => x.id === id), c = board.challenge, ask = setsFor = {};
+  if (!p) return;
+  const frame = body => open(p.name, `<p class="quiet">${t("When each set was logged, in this player's own time zone. Only the first 100 a day show, so extras stay private.")}</p><div id="when" aria-live="polite">${body}</div>`);
+  frame(`<p class="quiet">${t("Loading…")}</p>`); sheet.scrollTop = 0;
+  const still = () => sheet.open && setsFor === ask && $("#when");      // the panel may have been closed or changed meanwhile
+  const clock = at => new Date("2000-01-01T" + at).toLocaleTimeString(lang, { hour: "numeric", minute: "2-digit" });
+  try {
+    const { days } = await call("get_sets", { p_token: store.get(), p_player: id });
+    if (!still()) return;
+    $("#when").innerHTML = days.map(d => {
+      const n = sum(d.sets), rested = d.rested && n < c.goal;
+      return `<h3 class="when"><span>${d.day === p.today ? t("Today") : niceDay(d.day)}</span><span>${rested ? t("Rest day") : num(n)}${n >= c.goal ? check() : ""}</span></h3>
+        ${d.sets.length ? `<ul class="when">${d.sets.map(s => `<li><span>${s.by_organizer ? t("Set by the organizer") : clock(s.at)}</span><b>${num(s.reps)}</b></li>`).join("")}</ul>` : rested ? "" : `<p class="quiet">${t("Nothing logged")}</p>`}`;
+    }).join("");
+  } catch (e) {
+    if (e.code === "session") return handle(e);
+    if (still()) $("#when").innerHTML = `<p class="error" role="alert">${esc(e.message || t("Something went wrong. Try again."))}</p>`;
+  }
+}
+
 function openOther() {
-  open(t("Add a set"), `<form novalidate><label>${t("Push-ups")}<input name="reps" type="number" inputmode="numeric" min="1" max="500" autofocus></label><p class="error" role="alert"></p><button class="solid">${t("Add push-ups")}</button></form>`);
+  open(t("Add a set"), `<form novalidate><label>${t("Push-ups")}<input name="reps" type="number" inputmode="numeric" min="1" max="100" autofocus></label><p class="error" role="alert"></p><button class="solid">${t("Add push-ups")}</button></form>`);
   onSubmit($("form", sheet), async f => {
     const reps = Number(f.reps);
-    if (!Number.isInteger(reps) || reps < 1 || reps > 500) throw { message: t("Enter a number from 1 to 500.") };
+    if (!Number.isInteger(reps) || reps < 1 || reps > 100) throw { message: t("Enter a number from 1 to 100. Log bigger totals as separate sets.") };
     sheet.close(); await log(reps);
   });
 }
@@ -1037,7 +1062,7 @@ async function shareInvite() {
 
 function openRules() {
   const pot = board.challenge.pot_on;
-  open(t("The rules"), rulesList(pot ? [...RULES, LEAVE_RULE, POT_RULE] : [...RULES, LEAVE_RULE]) + (pot ? `<button class="link" id="morepot">${t("How to win the pot")}</button>` : ""));
+  open(t("The rules"), rulesList(pot ? [...RULES, TIMES_RULE, LEAVE_RULE, POT_RULE] : [...RULES, TIMES_RULE, LEAVE_RULE]) + (pot ? `<button class="link" id="morepot">${t("How to win the pot")}</button>` : ""));
   if (pot) $("#morepot").onclick = openPotRules;
   sheet.scrollTop = 0;
 }

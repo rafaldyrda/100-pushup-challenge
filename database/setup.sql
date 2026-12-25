@@ -102,6 +102,7 @@ alter table private.players add column if not exists made_from text;
 alter table private.challenge add column if not exists made_from text;
 -- When the organizer sets a player's password: the extras from before stay hidden, even from that account.
 alter table private.challenge add column if not exists frozen_at timestamptz;  -- frozen by the owner: players can look, but nothing can change
+alter table private.sets add column if not exists by_organizer boolean not null default false;  -- a day the organizer fixed, so it has no real time
 alter table private.players add column if not exists left_at timestamptz;  -- left the challenge for good; the row stays so the others see it
 alter table private.players add column if not exists extras_hidden_at timestamptz;
 alter table private.players add column if not exists pin_temp boolean not null default false;
@@ -426,14 +427,20 @@ declare v_me private.players := private.whoami(p_token); v_day date;
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
   if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
-  if p_id is null or p_reps is null or p_reps not between 1 and 500 then
-    return private.err('reps', 'Enter a number from 1 to 500.'); end if;
+  if p_id is null or p_reps is null or p_reps not between 1 and 100 then
+    return private.err('reps', 'Enter a number from 1 to 100.'); end if;
   v_day := private.today_for(v_me.tz);
   if v_day > (select end_date from private.challenge where id = v_me.challenge_id) then
     return private.err('over', 'The challenge has finished.'); end if;
   if (select count(*) from private.sets where player_id = v_me.id and day = v_day) >= 200
      and not exists (select 1 from private.sets where id = p_id) then
     return private.err('reps', 'You can log up to 200 sets a day.'); end if;
+  -- At most 100 in 10 minutes, but only once today's goal is done: nobody who logs late should miss their 100.
+  if (select coalesce(sum(reps), 0) >= (select goal from private.challenge where id = v_me.challenge_id)
+         and coalesce(sum(reps) filter (where created_at > clock_timestamp() - interval '10 minutes'), 0) + p_reps > 100
+        from private.sets where player_id = v_me.id and day = v_day)
+     and not exists (select 1 from private.sets where id = p_id) then
+    return private.err('wait', 'That''s more than 100 in 10 minutes. Your 100 for today is safe. Add extras a little later.'); end if;
   insert into private.sets (id, player_id, day, reps) values (p_id, v_me.id, v_day, p_reps)
   on conflict (id) do nothing;
   -- Reaching the goal after all gives the rest day back.
@@ -441,6 +448,30 @@ begin
      >= (select goal from private.challenge where id = v_me.challenge_id) then
     delete from private.rests where player_id = v_me.id and day = v_day; end if;
   return private.board(v_me);
+end $$;
+
+-- When each set was logged, day by day, for anyone in the same challenge. Only the first 100 a day, so extras stay private.
+create or replace function public.get_sets(p_token text, p_player uuid) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token); v_p private.players; v_ch private.challenge; v_today date;
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  select * into v_p from private.players where id = p_player and challenge_id = v_me.challenge_id;
+  if v_p.id is null then return private.err('player', 'That player is no longer in the challenge.'); end if;
+  select * into v_ch from private.challenge where id = v_me.challenge_id;
+  v_today := least(private.today_for(v_p.tz), (v_p.left_at at time zone v_p.tz)::date);
+  return json_build_object('days', (
+    select json_agg(json_build_object('day', g.day,
+      'rested', exists (select 1 from private.rests r where r.player_id = v_p.id and r.day = g.day),
+      'sets', coalesce((
+        select json_agg(json_build_object('reps', least(x.reps, v_ch.goal - x.before), 'by_organizer', x.by_organizer,
+          'at', case when not x.by_organizer then to_char(x.created_at at time zone v_p.tz, 'HH24:MI') end) order by x.created_at, x.id)
+        from (select s.*, sum(s.reps) over (order by s.created_at, s.id) - s.reps as before
+              from private.sets s where s.player_id = v_p.id and s.day = g.day) x
+        where x.before < v_ch.goal), '[]'::json)) order by g.day desc)
+    -- before the start there is only today's practice
+    from (select t::date as day from generate_series(least(v_ch.start_date, v_today), least(v_today, v_ch.end_date), interval '1 day') t
+          where t::date >= v_ch.start_date or t::date = v_today) g));
 end $$;
 
 create or replace function public.undo_set(p_token text, p_id uuid) returns json
@@ -619,7 +650,7 @@ begin
     return private.err('day', 'Pick a challenge day that has already started.'); end if;
   delete from private.sets where player_id = p_player and day = p_day;
   if p_total > 0 then
-    insert into private.sets (id, player_id, day, reps) values (gen_random_uuid(), p_player, p_day, p_total);
+    insert into private.sets (id, player_id, day, reps, by_organizer) values (gen_random_uuid(), p_player, p_day, p_total, true);
   end if;
   -- A rest day stays on record and counts again if the total drops below the goal, unless the player has used them all since.
   select * into v_ch from private.challenge where id = v_me.challenge_id;
@@ -1037,7 +1068,7 @@ begin
     where n.nspname = 'public' and p.proname in ('join_challenge','create_challenge','sign_in','sign_out','get_board','log_set',
       'undo_set','set_pot','set_rest','organizer_set_day','organizer_reset_pin','organizer_remove_player',
       'organizer_update_player','organizer_hand_over','organizer_new_code','organizer_remove_from_pot',
-      'get_reminders','set_reminders','change_name','change_password','leave_challenge',
+      'get_reminders','set_reminders','change_name','change_password','leave_challenge','get_sets',
       'set_face','get_faces','organizer_remove_face','organizer_set_team',
       'owner_setup','owner_sign_in','owner_sign_out','owner_teams','owner_freeze_team','owner_delete_team')
   loop

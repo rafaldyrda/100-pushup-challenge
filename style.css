@@ -135,7 +135,15 @@ dialog #send{margin-bottom:14px}
 
 .race{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:18px}
 .race .top{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.race .top{width:100%;min-height:44px;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.race .top .name,th button .name{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
+th button{display:block;width:100%;min-height:44px;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+h3.when{display:flex;justify-content:space-between;gap:12px;margin-top:22px;padding-bottom:6px;border-bottom:3px solid var(--lime)}
+h3.when svg{width:16px;height:16px;margin-left:6px;color:var(--lime)}
+ul.when{list-style:none;margin:0;padding:0}
+ul.when li{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}
 .name{overflow-wrap:anywhere;min-width:0;font-size:18px}
+.head h2{min-width:0;overflow-wrap:anywhere}
 .me .name{font-weight:700}
 .who{display:flex;align-items:center;gap:10px;min-width:0}
 .face{display:inline-grid;place-items:center;flex:none;width:var(--d,36px);height:var(--d,36px);border-radius:50%;overflow:hidden;background:#5a5a5a;color:#fff;font-size:calc(var(--d,36px)*.46);line-height:1;font-weight:700}
