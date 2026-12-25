@@ -103,6 +103,9 @@ alter table private.challenge add column if not exists made_from text;
 -- When the organizer sets a player's password: the extras from before stay hidden, even from that account.
 alter table private.challenge add column if not exists frozen_at timestamptz;  -- frozen by the owner: players can look, but nothing can change
 alter table private.sets add column if not exists by_organizer boolean not null default false;  -- a day the organizer fixed, so it has no real time
+alter table private.players add column if not exists strikes int not null default 0;      -- times caught logging faster than possible
+alter table private.players add column if not exists strike_at timestamptz;
+alter table private.players add column if not exists blocked_at timestamptz;   -- blocked after 3; shown as a cheater until the organizer unblocks them
 alter table private.players add column if not exists left_at timestamptz;  -- left the challenge for good; the row stays so the others see it
 alter table private.players add column if not exists extras_hidden_at timestamptz;
 alter table private.players add column if not exists pin_temp boolean not null default false;
@@ -234,9 +237,9 @@ language sql stable as $$
     from cal cross join c left join lost on lost.id = cal.id group by cal.id
   ),
   place as (
-    select p.id, rank() over (order by p.left_at is not null, coalesce(stat.done, 0) desc,
+    select p.id, rank() over (order by p.left_at is not null or p.blocked_at is not null, coalesce(stat.done, 0) desc,
       case when f.final then coalesce(stat.extra, 0) else 0 end desc)::int as rank,
-      rank() over (partition by p.in_pot order by p.left_at is not null, coalesce(stat.done, 0) desc,
+      rank() over (partition by p.in_pot order by p.left_at is not null or p.blocked_at is not null, coalesce(stat.done, 0) desc,
       case when f.final then coalesce(stat.extra, 0) else 0 end desc)::int as pot_rank
     from p cross join f left join stat on stat.id = p.id
   ),
@@ -261,12 +264,12 @@ language sql stable as $$
        'pot_open', private.today_for(p_me.tz) < start_date,
        'invite_code', invite_code) from c),
     'players', (select json_agg(json_build_object(
-       'id', p.id, 'name', p.name, 'face', (select f.version from private.faces f where f.player_id = p.id), 'tz', case when p.id = p_me.id then p.tz end, 'organizer', p.is_organizer, 'left', p.left_at is not null, 'today', p.today,
+       'id', p.id, 'name', p.name, 'face', (select f.version from private.faces f where f.player_id = p.id), 'tz', case when p.id = p_me.id then p.tz end, 'organizer', p.is_organizer, 'left', p.left_at is not null, 'cheater', p.blocked_at is not null, 'today', p.today,
        'sets', coalesce((select json_agg(json_build_object('id', s.id, 'reps',
                   case when p.id = p_me.id and s.created_at > coalesce(p_me.extras_hidden_at, '-infinity') then s.reps else least(s.reps, c.goal - s.before) end)
                   order by s.created_at, s.id)
                 from today_sets s where s.player_id = p.id and (s.before < c.goal or p.id = p_me.id and s.created_at > coalesce(p_me.extras_hidden_at, '-infinity'))), '[]'::json),
-       'rank', place.rank, 'pot', p.in_pot, 'paid', p.in_pot and p.paid, 'pot_rank', case when p.in_pot and p.left_at is null then place.pot_rank end,
+       'rank', place.rank, 'pot', p.in_pot, 'paid', p.in_pot and p.paid, 'pot_rank', case when p.in_pot and p.left_at is null and p.blocked_at is null then place.pot_rank end,
        'done', coalesce(stat.done, 0), 'missed', coalesce(stat.missed, 0), 'rests', coalesce(stat.rests, '[]'::json),
        'streak', coalesce(stat.streak, 0), 'total', coalesce(stat.total, 0),
        'days', coalesce(stat.days, '{}'::json)) order by p.created_at)
@@ -423,21 +426,36 @@ end $$;
 -- The app makes up p_id, so a retry after a dropped connection can't count twice.
 create or replace function public.log_set(p_token text, p_id uuid, p_reps int) returns json
 language plpgsql security definer set search_path = '' as $$
-declare v_me private.players := private.whoami(p_token); v_day date;
+declare v_me private.players := private.whoami(p_token); v_day date; v_start date; v_gap numeric;
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
   if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
   if p_id is null or p_reps is null or p_reps not between 1 and 100 then
     return private.err('reps', 'Enter a number from 1 to 100.'); end if;
+  select * into v_me from private.players where id = v_me.id for update;   -- one set at a time
+  if v_me.blocked_at is not null then
+    return private.err('blocked', 'You''re blocked for cheating, so you can''t log or change anything.'); end if;
   v_day := private.today_for(v_me.tz);
   if v_day > (select end_date from private.challenge where id = v_me.challenge_id) then
     return private.err('over', 'The challenge has finished.'); end if;
   if (select count(*) from private.sets where player_id = v_me.id and day = v_day) >= 200
      and not exists (select 1 from private.sets where id = p_id) then
     return private.err('reps', 'You can log up to 200 sets a day.'); end if;
+  -- Nobody does a push-up in under 0.75 seconds, so a set logged sooner than that after the last one can't be real.
+  -- A refused set isn't stored. During the challenge it's a strike (one a minute at most), and the third one blocks the player.
+  select extract(epoch from clock_timestamp() - max(created_at)) into v_gap from private.sets where player_id = v_me.id and not by_organizer;
+  if v_gap < p_reps * 0.75 and not exists (select 1 from private.sets where id = p_id) then
+    select start_date into v_start from private.challenge where id = v_me.challenge_id;
+    if v_day >= v_start and coalesce(v_me.strike_at < clock_timestamp() - interval '1 minute', true) then
+      update private.players set strikes = strikes + 1, strike_at = clock_timestamp(),
+        blocked_at = case when strikes >= 2 then clock_timestamp() end where id = v_me.id returning * into v_me; end if;
+    if v_me.blocked_at is not null then return private.err('blocked', 'You''ve been blocked for cheating.'); end if;
+    return json_build_object('error', 'cheat', 'message', 'No cheating! If you cheat, you will be banned.',
+      'seconds', greatest(1, floor(v_gap))::int, 'strikes', case when v_day >= v_start then v_me.strikes end);
+  end if;
   -- At most 100 in 10 minutes, but only once today's goal is done: nobody who logs late should miss their 100.
   if (select coalesce(sum(reps), 0) >= (select goal from private.challenge where id = v_me.challenge_id)
-         and coalesce(sum(reps) filter (where created_at > clock_timestamp() - interval '10 minutes'), 0) + p_reps > 100
+         and coalesce(sum(reps) filter (where created_at > clock_timestamp() - interval '10 minutes' and not by_organizer), 0) + p_reps > 100
         from private.sets where player_id = v_me.id and day = v_day)
      and not exists (select 1 from private.sets where id = p_id) then
     return private.err('wait', 'That''s more than 100 in 10 minutes. Your 100 for today is safe. Add extras a little later.'); end if;
@@ -480,6 +498,8 @@ declare v_me private.players := private.whoami(p_token);
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
   if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
+  if v_me.blocked_at is not null then
+    return private.err('blocked', 'You''re blocked for cheating, so you can''t log or change anything.'); end if;
   delete from private.sets where id = p_id and player_id = v_me.id and day = private.today_for(v_me.tz)
     and day <= (select end_date from private.challenge where id = v_me.challenge_id)
     and created_at > coalesce(v_me.extras_hidden_at, '-infinity');
@@ -515,6 +535,8 @@ declare v_me private.players := private.whoami(p_token); v_ch private.challenge;
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
   if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
+  if v_me.blocked_at is not null then
+    return private.err('blocked', 'You''re blocked for cheating, so you can''t log or change anything.'); end if;
   perform 1 from private.players where id = v_me.id for update;  -- two phones can't both take the last one
   select * into v_ch from private.challenge where id = v_me.challenge_id;
   v_day := private.today_for(v_me.tz);
@@ -643,6 +665,8 @@ begin
     return private.err('final', 'The results are final, so this can''t be changed any more.'); end if;
   select tz into v_tz from private.players where id = p_player and challenge_id = v_me.challenge_id and left_at is null;
   if v_tz is null then return private.err('player', 'That player is no longer in the challenge.'); end if;
+  if p_player = v_me.id and v_me.blocked_at is not null then
+    return private.err('blocked', 'You''re blocked for cheating, so you can''t log or change anything.'); end if;
   if p_total is null or p_total not between 0 and 5000 then
     return private.err('reps', 'Enter a total from 0 to 5000.'); end if;
   if p_day is null or p_day > private.today_for(v_tz)
@@ -729,6 +753,22 @@ begin
 end $$;
 
 -- The only way out of the pot. The organizer can't use it on themselves.
+-- The organizer can forgive a blocked player, but not themselves.
+create or replace function public.organizer_unblock(p_token text, p_player uuid) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token);
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
+  if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
+  if private.finished(v_me.challenge_id) then
+    return private.err('final', 'The results are final, so this can''t be changed any more.'); end if;
+  if p_player = v_me.id then return private.err('blocked', 'You can''t unblock yourself.'); end if;
+  update private.players set strikes = 0, strike_at = null, blocked_at = null where id = p_player and challenge_id = v_me.challenge_id;
+  if not found then return private.err('player', 'That player is no longer in the challenge.'); end if;
+  return private.board(v_me);
+end $$;
+
 create or replace function public.organizer_remove_from_pot(p_token text, p_player uuid) returns json
 language plpgsql security definer set search_path = '' as $$
 declare v_me private.players := private.whoami(p_token);
@@ -808,7 +848,7 @@ language sql stable as $$
     select ph.*, l.at::date as today, l.at::time as clock, c.start_date, c.end_date, c.goal,
       coalesce((select sum(s.reps) from private.sets s where s.player_id = ph.player_id and s.day = l.at::date), 0)::int as total,
       exists (select 1 from private.rests r where r.player_id = ph.player_id and r.day = l.at::date) as resting
-    from private.push_phones ph join private.players p on p.id = ph.player_id
+    from private.push_phones ph join private.players p on p.id = ph.player_id and p.blocked_at is null
     join private.challenge c on c.id = p.challenge_id and c.frozen_at is null
     cross join lateral (select private.clock() at time zone p.tz as at) l
   ), k as (
@@ -1068,7 +1108,7 @@ begin
     where n.nspname = 'public' and p.proname in ('join_challenge','create_challenge','sign_in','sign_out','get_board','log_set',
       'undo_set','set_pot','set_rest','organizer_set_day','organizer_reset_pin','organizer_remove_player',
       'organizer_update_player','organizer_hand_over','organizer_new_code','organizer_remove_from_pot',
-      'get_reminders','set_reminders','change_name','change_password','leave_challenge','get_sets',
+      'get_reminders','set_reminders','change_name','change_password','leave_challenge','get_sets','organizer_unblock',
       'set_face','get_faces','organizer_remove_face','organizer_set_team',
       'owner_setup','owner_sign_in','owner_sign_out','owner_teams','owner_freeze_team','owner_delete_team')
   loop

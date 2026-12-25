@@ -41,7 +41,7 @@ async function call(fn, args) {
   finally { clearTimeout(timer); }
   if (args.p_token && args.p_token !== store.get()) throw { code: "stale" };    // someone signed out or in meanwhile, so this answer isn't for them
   if (!res.ok) throw { code: "server", message: t("The scoreboard isn't responding properly. Tell your organizer.") };
-  if (data.error) throw { code: data.error, message: t(data.message), suggestions: data.suggestions };
+  if (data.error) throw { code: data.error, message: t(data.message), suggestions: data.suggestions, strikes: data.strikes, seconds: data.seconds };
   return data;
 }
 
@@ -89,6 +89,9 @@ const savedFaces = async () => { try { return await caches.open(FACES); } catch 
 let faces = {}, facesTidy = false, facesBusy = false, facesAgain = false, faceDraft = null;    // faceDraft: picked on the sign-up form, sent after joining
 const face = (p, size) => { const f = p.face && faces[p.id]; return `<span class="face" ${size ? `style="--d:${size}px"` : ""} data-initial="${esc([...p.name][0].toUpperCase())}" aria-hidden="true">${f ? `<img src="${f.url}" alt="">` : ""}</span>`; };
 const who = (p, size, extra = "") => `<span class="who">${face(p, size)}<span class="name">${esc(p.name)}${extra}</span></span>`;
+// Left the challenge or blocked for cheating: shown last, out of the ranking and unable to win the pot.
+const out = p => p.left || p.cheater;
+const tag = p => p.cheater ? ` <small class="left cheater">${t("Cheater")}</small>` : p.left ? ` <small class="left">${t("Left")}</small>` : "";
 const dropFaces = () => { Object.values(faces).forEach(f => URL.revokeObjectURL(f.url)); faces = {}; facesTidy = false; faceDraft = null; try { caches.delete(FACES).catch(() => {}); } catch {} };
 
 async function loadFaces() {
@@ -233,6 +236,7 @@ const RULES = [
   ["Up to {max} people per team", "Got more friends than that? Start a second team."]
 ];
 const TIMES_RULE = ["Set times are visible", "Your team can see when you logged each set. One set can be up to 100, and once your 100 is done you can add up to 100 extras every 10 minutes."];
+const CHEAT_RULE = ["No cheating", "Log a set faster than anyone could do it and you get a warning. Three times in a month and you're blocked, with “Cheater” next to your name. Did a few sets earlier? Add them up and log them as one."];
 const LEAVE_RULE = ["Leaving is final", "You can leave at any time, but you can't come back to the same team. Your name stays in the standings, marked as left."];
 const POT_RULE = ["The {money} pot is a one-time offer", "It's optional, and you're asked once, right after you sign up. Join then or not at all, and joining is final. The best player in the pot takes it all. If it's still a tie after extras, they split it."];
 // What the database does: private.board ranks the pot by completed days, then by extras once the challenge is final.
@@ -242,6 +246,7 @@ const POT_RULES = [
   ["Tied on days? Extras decide", "The most push-ups above 100 a day, added up over the whole month, wins. Your extras stay private."],
   ["Still tied? You split it", "The tied players share the pot equally. If nobody completes a single day, everyone in the pot gets their own money back."],
   ["If you leave, your money stays", "Leave the challenge and your {money} stays in the pot, but you can't win it."],
+  ["Cheaters can't win", "If you're blocked for cheating, your {money} stays in the pot, but you can't win it."],
   ["The winner takes it all", "The pot is {money} from every player in it."],
   ["Pay before it starts", "Pay in your {money} before {day}. If you haven't paid by then, the organizer takes you out of the pot."],
   ["One chance, no backing out", "You're asked once, right after you sign up. After that you can't join, and you can't leave."],
@@ -435,7 +440,7 @@ function gate(mode, message = "", askCode = false) {
       if (!f.stake || !Number.isInteger(stake) || stake < 1 || stake > 10000) throw { code: "stake", message: t("Enter an amount from 1 to 10,000.") };
       Object.assign(args, { p_stake: stake, p_currency: f.currency });
     }
-    if (join && leftCodes().includes(plainCode(f.code))) throw { code: "code", message: t("Someone left this team on this phone, and nobody can come back after leaving.") };
+    if (join && leftCodes().includes(plainCode(f.code))) throw { code: "code", message: t("Someone on this phone left this team or was blocked from it, so this phone can't join it again.") };
     if (start) Object.assign(args, { p_month: f.month, p_team: f.team }); else if (f.code) args.p_code = f.code; else if (join) args.p_code = "";
     if (fresh) {    // the same details again are a retry, so the database can tell if the first one went through
       const key = JSON.stringify([mode, args]);
@@ -519,7 +524,7 @@ function home() {
   }).join("");
   shown = marks.length;
 
-  const race = players.filter(p => !p.left).map(p => ({ ...p, t: Math.min(sum(p.sets), c.goal) })).sort((a, b) => b.t - a.t);
+  const race = players.filter(p => !p.left && !p.cheater).map(p => ({ ...p, t: Math.min(sum(p.sets), c.goal) })).sort((a, b) => b.t - a.t);
   const order = ranked(), pot = potSection(c, after), pics = photoSection(c);
 
   // Each section below has a different background from the ones above and below it.
@@ -531,7 +536,8 @@ function home() {
       <div class="count"><strong class="${total > 999 ? "long" : ""}">${num(total)}</strong><span>${total > c.goal ? t("Done, {n} extra", { n: num(total - c.goal) }) : total === c.goal ? t("Done for today") : resting ? t("Rest day") : t("{n} to go", { n: c.goal - total })}</span></div></div>`}
     ${Athlete.html}</div>
   ${c.frozen ? `<div class="day"><p class="banner"><b>${t("This team is frozen")}</b>${t("You can still look, but nobody can log push-ups or change anything right now.")}</p></div>` : ""}
-  ${after ? "" : `${c.frozen ? "" : `<div class="day">
+  ${me.cheater && !after ? `<div class="day"><p class="banner cheat"><b>${t("Blocked for cheating")}</b>${t("You can still look, but you can't log push-ups any more.")} ${t(me.organizer ? BLOCKED_ORGANIZER : BLOCKED_HELP)}</p></div>` : ""}
+  ${after ? "" : `${c.frozen || me.cheater ? "" : `<div class="day">
       ${board.password_reset ? `<p class="banner">${t("Your organizer set your password. Change it to one only you know.")} <button class="link" id="ownpass">${t("Change your password")}</button></p>` : ""}
     <p class="clock quiet">${timeLeft()}</p>
     <div class="plates">${[10, 20, 25].map(r => `<button class="plate ${cls(r)}" data-reps="${r}" aria-label="${t("Add {n} push-ups", { n: r })}">+${r}</button>`).join("")}<button class="plate sx" id="other">${t("Other")}</button></div>
@@ -548,7 +554,7 @@ function home() {
     <div class="bar${p.t < c.goal && p.rests.includes(p.today) ? " resting" : ""}" aria-hidden="true">${bar(p.sets, c.goal)}</div></li>`).join("")}</ol></section>`}
   <section class="band lime"><h2>${t("{month} standings", { month: monthName(c.start) })}</h2>
     <table><thead><tr><th><span aria-label="${t("Rank")}"></span></th>${["Player", "Days", "Streak", "Missed"].map(h => `<th>${t(h)}</th>`).join("")}</tr></thead><tbody>${order.map(p => {
-      return `<tr class="${p.left ? "gone " : ""}${p.id === me.id ? "me " : ""}${p.rank === 1 && p.done ? "lead" : ""}"><td>${p.left ? "" : p.rank}</td><th scope="row"><button data-sets="${p.id}">${who(p, 32, p.left ? ` <small class="left">${t("Left")}</small>` : "")}</button></th><td>${p.done}</td><td>${p.streak}</td><td>${p.missed}</td></tr>`; }).join("")}</tbody></table>
+      return `<tr class="${p.left && !p.cheater ? "gone " : ""}${p.id === me.id ? "me " : ""}${p.rank === 1 && p.done ? "lead" : ""}"><td>${out(p) ? "" : p.rank}</td><th scope="row"><button data-sets="${p.id}">${who(p, 32, tag(p))}</button></th><td>${p.done}</td><td>${p.streak}</td><td>${p.missed}</td></tr>`; }).join("")}</tbody></table>
     <p class="quiet" style="margin-top:10px">${t("Most completed days wins, and rest days count. If it's a tie at the end, extra push-ups decide.")}</p></section>
   <section class="band dark"><h2>${t("The month")}</h2><div class="months">
     <div class="scale" style="--n:${length}" aria-hidden="true">${[1, 8, 15, 22, 29].filter(d => d <= length).map(d => `<span style="grid-column:${d}">${d}</span>`).join("")}</div>
@@ -558,9 +564,10 @@ function home() {
   ${pics}
   ${after || c.frozen ? "" : `<section class="band ${pot && !pics ? "dark" : "lime"} invite"><h2>${t("Invite friends")}</h2><button class="solid" id="invite">${t("Share invite")}</button>
     <p class="quiet">${t(during ? "Anyone can still join. The days before they join count as missed." : "The more friends, the better the race. Your link fills in the code for them.")} ${t("Each team can have up to {max} people.", { max: TEAM_MAX })}</p></section>
-  ${remindersBox()}`}
+  ${me.cheater ? "" : remindersBox()}`}
   <p class="foot"><button class="link" id="rules">${t("Read the rules")}</button></p>${after || c.frozen ? "" : `<p class="foot leave"><button class="link danger" id="leave">${t("Leave the challenge")}</button></p>`}`;
 
+  if (me.cheater) rememberTeam(c.invite_code);
   Athlete.show(false);
   wireLang(app, home);
   $("#rules").onclick = openRules;
@@ -595,7 +602,7 @@ function potSection(c, after) {
   const sum = money(inPot.length * c.stake);
   return `<section class="band lime pot"><h2>${t("The money pot")}</h2>
     <p class="sum" style="--len:${sum.length}">${sum}${after ? "" : ` <small>${t("to win")}</small>`}</p>
-    ${potNames ? `<ul id="potlist">${inPot.map(p => `<li>${who(p, 40)}</li>`).join("")}</ul>`
+    ${potNames ? `<ul id="potlist">${inPot.map(p => `<li>${who(p, 40, tag(p))}</li>`).join("")}</ul>`
       : `<div class="pot-faces" id="potlist" role="img" aria-label="${esc(inPot.map(p => p.name).join(", "))}">${inPot.map(p => face(p, 60)).join("")}</div>`}
     <button class="link" id="potnames" aria-expanded="${potNames}" aria-controls="potlist">${t(potNames ? "Hide names" : "Show names")}</button>
     <button class="link" id="potrules">${t("How to win the pot")}</button></section>`;
@@ -613,17 +620,17 @@ function month(p, c, length) {
     const kind = reps >= c.goal ? "full" : p.rests.includes(iso) ? "rested" : d < now ? "miss" : "";
     return `<i class="${kind}${d === now ? " now" : ""}" style="--p:${Math.min(100, reps / c.goal * 100)}%"></i>`;
   }).join("");
-  return `<div class="${p.id === board.me ? "me" : ""}">${who(p, 26)}<div class="squares" style="--n:${length}" role="img" aria-label="${t("Days done: {done}, missed: {missed}, rest days: {rests}", { ...p, rests: p.rests.length })}">${cells}</div></div>`;
+  return `<div class="${p.id === board.me ? "me" : ""}">${who(p, 26, tag(p))}<div class="squares" style="--n:${length}" role="img" aria-label="${t("Days done: {done}, missed: {missed}, rest days: {rests}", { ...p, rests: p.rests.length })}">${cells}</div></div>`;
 }
 
 function finish(order, me) {
-  const best = order[0].done, top = order.filter(p => p.rank === 1).map(p => p.name);
+  const best = out(order[0]) ? 0 : order[0].done, top = order.filter(p => p.rank === 1).map(p => p.name);
   const title = board.final && !best ? t("Nobody finished a day in {month}", { month: monthName(board.challenge.start) }) : board.final ? t(top.length > 1 ? "{name} win {month}" : "{name} wins {month}", { month: monthName(board.challenge.start), name: esc(top.join(t(" and "))) }) : t("Final results are close");
   const notes = [];
   if (!board.final) notes.push(t("The results become final 24 hours after everyone's last day. Until then, the organizer can still fix a mistake."));
-  else if (best && top.length === 1 && order.filter(p => p.done === best && !p.left).length > 1) notes.push(t("It was a tie, so extra push-ups decided it."));
+  else if (best && top.length === 1 && order.filter(p => p.done === best && !out(p)).length > 1) notes.push(t("It was a tie, so extra push-ups decided it."));
   const inPot = board.players.filter(p => p.pot), takers = inPot.filter(p => p.pot_rank === 1).map(p => p.name);
-  if (board.final && inPot.length > 1) notes.push(`<b>${!inPot.some(p => p.done && !p.left) ? t("Nobody wins the pot. Everyone in it gets their own money back.") : t(takers.length > 1 ? "{name} split the {money} pot." : "{name} wins the {money} pot.", { name: esc(takers.join(t(" and "))), money: money(inPot.length * board.challenge.stake) })}</b>`);
+  if (board.final && inPot.length > 1) notes.push(`<b>${!inPot.some(p => p.done && !out(p)) ? t("Nobody wins the pot. Everyone in it gets their own money back.") : t(takers.length > 1 ? "{name} split the {money} pot." : "{name} wins the {money} pot.", { name: esc(takers.join(t(" and "))), money: money(inPot.length * board.challenge.stake) })}</b>`);
   notes.push(t("Your days done: {days}. Your extra push-ups: {extra}.", { days: me.done, extra: num(board.my_extra) }) + (board.extras_hidden ? " " + t(HIDDEN) : ""));
   return `<div class="winner">${board.final && best ? `<div class="faces">${order.filter(p => p.rank === 1).slice(0, 4).map(p => face(p, 110)).join("")}</div>` : ""}<h1>${title}</h1>${notes.map(n => `<p>${n}</p>`).join("")}</div>`;
 }
@@ -634,15 +641,17 @@ async function change(fn, args, done) {
   if (busy) return false;
   busy = true; app.querySelectorAll(".plates button, .undo button, #rest").forEach(b => b.disabled = true);
   try { accept(await call(fn, { p_token: store.get(), ...args })); if (done) toast(done); return true; }
-  catch (e) { handle(e); if (e.code === "undo" || e.code === "frozen") setTimeout(() => refresh(true)); return e.code; }
+  catch (e) { if (e.code === "cheat" || e.code === "blocked") openCheat(e, args.p_reps); else handle(e); if (e.code === "undo" || e.code === "frozen" || e.code === "blocked") setTimeout(() => refresh(true)); return e.code; }
   finally { busy = false; if (board) home(); }
 }
+let loggedAt = 0;
 async function log(reps) {
+  if (Date.now() - loggedAt < 1000) return;      // an accidental double tap, not a second set
   if (!pending || pending.reps !== reps || pending.day !== board.today || pending.token !== store.get()) pending = { id: crypto.randomUUID(), reps, day: board.today, token: store.get() };
   const me = () => sum(board.players.find(p => p.id === board.me).sets), was = me();
   const r = await change("log_set", { p_id: pending.id, p_reps: reps });
   if (r !== "network" && r !== "server" && r !== "stale" && r !== false) pending = null;
-  if (r === true) Athlete.reps(3);
+  if (r === true) { loggedAt = Date.now(); Athlete.reps(3); }
   if (r === true && board && was < board.challenge.goal && me() >= board.challenge.goal) toast(t("That's 100. Done for today."));
 }
 
@@ -1025,6 +1034,18 @@ async function openSets(id) {
   }
 }
 
+// The database refused a set logged sooner after the last one than anyone could do it.
+function openCheat(e, reps) {
+  const out = e.code === "blocked";
+  open(t(out ? "Blocked for cheating" : "No cheating!"), out
+    ? `<p class="banner cheat"><b>${t("You can't log push-ups any more.")}</b>${t("Your team now sees “Cheater” next to your name.")}</p><p>${t(board.players.find(p => p.id === board.me)?.organizer ? BLOCKED_ORGANIZER : BLOCKED_HELP)}</p><button class="solid" id="ok">${t("OK")}</button>`
+    : `<p class="banner cheat"><b>${t("If you cheat, you will be banned.")}</b>${t("Push-ups you tried to add: {n}. Seconds since your last set: {s}. Nobody is that fast, so they weren't added.", { n: reps, s: e.seconds })}</p>
+      <p>${e.strikes ? `<b>${t("Warning {n} of 3.", { n: e.strikes })}</b> ${t("The third time this month, you're blocked and “Cheater” appears next to your name.")}` : t("This is only practice, so it doesn't count as a warning. From the first day of the challenge, 3 of these get you blocked.")}</p>
+      <h3>${t("Really did them?")}</h3><p>${t("Log everything you did as one set: tap Undo, then Other, and enter the total.")}</p><button class="solid" id="ok">${t("Got it")}</button>`);
+  sheet.scrollTop = 0; $("#ok").onclick = () => sheet.close();
+}
+const BLOCKED_HELP = "If this is a mistake, ask your organizer to unblock you.", BLOCKED_ORGANIZER = "If this is a mistake, make someone else the organizer in Manage challenge. They can unblock you.";
+
 function openOther() {
   open(t("Add a set"), `<form novalidate><label>${t("Push-ups")}<input name="reps" type="number" inputmode="numeric" min="1" max="100" autofocus></label><p class="error" role="alert"></p><button class="solid">${t("Add push-ups")}</button></form>`);
   onSubmit($("form", sheet), async f => {
@@ -1062,7 +1083,7 @@ async function shareInvite() {
 
 function openRules() {
   const pot = board.challenge.pot_on;
-  open(t("The rules"), rulesList(pot ? [...RULES, TIMES_RULE, LEAVE_RULE, POT_RULE] : [...RULES, TIMES_RULE, LEAVE_RULE]) + (pot ? `<button class="link" id="morepot">${t("How to win the pot")}</button>` : ""));
+  open(t("The rules"), rulesList(pot ? [...RULES, TIMES_RULE, CHEAT_RULE, LEAVE_RULE, POT_RULE] : [...RULES, TIMES_RULE, CHEAT_RULE, LEAVE_RULE]) + (pot ? `<button class="link" id="morepot">${t("How to win the pot")}</button>` : ""));
   if (pot) $("#morepot").onclick = openPotRules;
   sheet.scrollTop = 0;
 }
@@ -1077,8 +1098,9 @@ function forget() {
   store.set(null); board = null; reminders = null; photos = photosFor = null; dropFaces(); version++; shown = 0; sheet.close(); landing(); scrollTo(0, 0);
 }
 
-// Codes of teams somebody left on this phone, so they can't just join again under another name.
+// Codes of teams somebody left or got blocked from on this phone, so they can't just join again under another name.
 const LEFT = "pushups.left", plainCode = c => String(c || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+const rememberTeam = code => { try { localStorage.setItem(LEFT, JSON.stringify([...new Set([...leftCodes(), plainCode(code)])].slice(-50))); } catch {} };
 const leftCodes = () => { try { return JSON.parse(localStorage.getItem(LEFT)) || []; } catch { return []; } };
 
 function openLeave() {
@@ -1107,7 +1129,7 @@ function openLeave() {
       const buttons = sheet.querySelectorAll(".ask button"); buttons.forEach(b => b.disabled = true); busy = true;
       try {
         await call("leave_challenge", { p_token: store.get() });
-        try { localStorage.setItem(LEFT, JSON.stringify([...leftCodes(), plainCode(c.invite_code)].slice(-50))); } catch {}
+        rememberTeam(c.invite_code);
         busy = false; forget(); toast(t("You've left the challenge"));
         phonePush().then(sub => sub?.unsubscribe()).catch(() => {});
       } catch (e) {
@@ -1197,6 +1219,7 @@ function openAdmin() {
       const notes = [t("Days: {done}, missed: {missed}, rest: {rests}", { ...p, rests: p.rests.length })];
       if (p.organizer) notes.unshift(t("Organizer"));
       if (p.left) notes.unshift(t("Left"));
+      if (p.cheater) notes.unshift(t("Cheater"));
       if (p.pot) notes.push(t(p.paid ? "Pot: paid" : "Pot: not paid yet"));
       return `<li><button data-player="${p.id}">${face(p, 44)}<b>${esc(p.name)}</b><span>${notes.join(" | ")}</span></button></li>`; }).join("")}</ul>
     ${inPot.length ? `<p class="quiet">${t("Paid into the pot: {n} of {all}", { n: inPot.filter(p => p.paid).length, all: inPot.length })}</p>` : ""}
@@ -1220,6 +1243,7 @@ function openPlayer(id) {
   const lastDay = p.today < c.end ? p.today : c.end;
   open(p.name, `
     <button class="link" id="back">${t("Back to all players")}</button>
+    ${p.cheater ? `<p class="banner cheat"><b>${t("Blocked for cheating")}</b>${t("Three times, {name} logged a set faster than anyone could do it.", { name: esc(p.name) })}</p>${self ? `<p>${t(BLOCKED_ORGANIZER)}</p>` : p.left || board.final ? "" : `<p class="quiet">${t("Unblocking removes the Cheater label and starts the warnings from zero. Days missed while blocked stay missed unless you fix them.")}</p><button class="solid" id="unblock">${t("Unblock this player")}</button>`}` : ""}
     ${p.pot ? `<h3>${t("Money pot")}</h3><p>${t(p.paid ? "{name} has paid {money}." : "{name} hasn't paid the {money} yet.", { name: esc(p.name), money: money(c.stake) })}</p>
       <button class="${p.paid ? "link" : "solid"}" id="paid">${t(p.paid ? "Mark as not paid" : "Mark as paid")}</button>${self || board.final ? "" : `<br><button class="link danger" id="potout">${t("Take {name} out of the pot", { name: esc(p.name) })}</button>`}` : ""}
     ${p.left ? `<p class="banner">${t("{name} left the challenge and can't come back.", { name: esc(p.name) })}</p>` : `<h3>${t("Fix a day")}</h3>
@@ -1239,6 +1263,7 @@ function openPlayer(id) {
   sheet.scrollTop = 0;
   const again = () => openPlayer(id);
   $("#back").onclick = openAdmin;
+  onTap("#unblock", () => manage("organizer_unblock", { p_player: id }, t("Unblocked: {name}", { name: p.name }), again));
   onTap("#potout", async () => {
     if (confirm(t("Take {name} out of the pot? If they paid, give the money back.", { name: p.name }))) await manage("organizer_remove_from_pot", { p_player: id }, t("Out of the pot: {name}", { name: p.name }), openAdmin);
   });

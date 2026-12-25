@@ -176,6 +176,10 @@ ul.when li{display:flex;justify-content:space-between;gap:12px;padding:9px 0;bor
 .foot.leave{margin-top:14px}
 .gone{opacity:.72}
 small.left{display:inline-block;margin-left:4px;padding:1px 7px;background:#191919;color:#fff;font-size:13px;font-weight:600}
+small.left.cheater{background:#c4161c}
+.banner.cheat{border-color:#ff5a4f}
+.banner.cheat+p{margin-top:14px}
+.banner.cheat b{color:#ff8a80;font-size:18px;font-weight:700}
 .leaving{margin:14px 0 0;padding-left:20px}.leaving li{margin-top:8px}
 .bar i{background:var(--c);flex:none}
 
