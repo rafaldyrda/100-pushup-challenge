@@ -165,6 +165,10 @@ dialog #send{margin-bottom:14px}
 .white .race b svg{color:#191919}
 .white .race b small{color:#00689b}
 .foot{margin-top:26px}
+.foot.leave{margin-top:14px}
+.gone{opacity:.72}
+small.left{display:inline-block;margin-left:4px;padding:1px 7px;background:#191919;color:#fff;font-size:13px;font-weight:600}
+.leaving{margin:14px 0 0;padding-left:20px}.leaving li{margin-top:8px}
 .bar i{background:var(--c);flex:none}
 
 table{width:100%;border-collapse:collapse;margin-top:12px}

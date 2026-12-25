@@ -232,6 +232,7 @@ const RULES = [
   ["Most days wins", "Whoever has the most completed days that month wins the challenge. Rest days count."],
   ["Up to {max} people per team", "Got more friends than that? Start a second team."]
 ];
+const LEAVE_RULE = ["Leaving is final", "You can leave at any time, but you can't come back to the same team. Your name stays in the standings, marked as left."];
 const POT_RULE = ["The {money} pot is a one-time offer", "It's optional, and you're asked once, right after you sign up. Join then or not at all, and joining is final. The best player in the pot takes it all. If it's still a tie after extras, they split it."];
 // What the database does: private.board ranks the pot by completed days, then by extras once the challenge is final.
 const POT_RULES = [
@@ -239,6 +240,7 @@ const POT_RULES = [
   ["Most completed days wins it", "A day counts if you do 100 push-ups before your midnight, or take one of your {n} rest days."],
   ["Tied on days? Extras decide", "The most push-ups above 100 a day, added up over the whole month, wins. Your extras stay private."],
   ["Still tied? You split it", "The tied players share the pot equally. If nobody completes a single day, everyone in the pot gets their own money back."],
+  ["If you leave, your money stays", "Leave the challenge and your {money} stays in the pot, but you can't win it."],
   ["The winner takes it all", "The pot is {money} from every player in it."],
   ["Pay before it starts", "Pay in your {money} before {day}. If you haven't paid by then, the organizer takes you out of the pot."],
   ["One chance, no backing out", "You're asked once, right after you sign up. After that you can't join, and you can't leave."],
@@ -432,6 +434,7 @@ function gate(mode, message = "", askCode = false) {
       if (!f.stake || !Number.isInteger(stake) || stake < 1 || stake > 10000) throw { code: "stake", message: t("Enter an amount from 1 to 10,000.") };
       Object.assign(args, { p_stake: stake, p_currency: f.currency });
     }
+    if (join && leftCodes().includes(plainCode(f.code))) throw { code: "code", message: t("Someone left this team on this phone, and nobody can come back after leaving.") };
     if (start) Object.assign(args, { p_month: f.month, p_team: f.team }); else if (f.code) args.p_code = f.code; else if (join) args.p_code = "";
     if (fresh) {    // the same details again are a retry, so the database can tell if the first one went through
       const key = JSON.stringify([mode, args]);
@@ -515,7 +518,7 @@ function home() {
   }).join("");
   shown = marks.length;
 
-  const race = players.map(p => ({ ...p, t: Math.min(sum(p.sets), c.goal) })).sort((a, b) => b.t - a.t);
+  const race = players.filter(p => !p.left).map(p => ({ ...p, t: Math.min(sum(p.sets), c.goal) })).sort((a, b) => b.t - a.t);
   const order = ranked(), pot = potSection(c, after), pics = photoSection(c);
 
   // Each section below has a different background from the ones above and below it.
@@ -544,22 +547,23 @@ function home() {
     <div class="bar${p.t < c.goal && p.rests.includes(p.today) ? " resting" : ""}" aria-hidden="true">${bar(p.sets, c.goal)}</div></li>`).join("")}</ol></section>`}
   <section class="band lime"><h2>${t("{month} standings", { month: monthName(c.start) })}</h2>
     <table><thead><tr><th><span aria-label="${t("Rank")}"></span></th>${["Player", "Days", "Streak", "Missed"].map(h => `<th>${t(h)}</th>`).join("")}</tr></thead><tbody>${order.map(p => {
-      return `<tr class="${p.id === me.id ? "me " : ""}${p.rank === 1 && p.done ? "lead" : ""}"><td>${p.rank}</td><th scope="row">${who(p, 32)}</th><td>${p.done}</td><td>${p.streak}</td><td>${p.missed}</td></tr>`; }).join("")}</tbody></table>
+      return `<tr class="${p.left ? "gone " : ""}${p.id === me.id ? "me " : ""}${p.rank === 1 && p.done ? "lead" : ""}"><td>${p.left ? "" : p.rank}</td><th scope="row">${who(p, 32, p.left ? ` <small class="left">${t("Left")}</small>` : "")}</th><td>${p.done}</td><td>${p.streak}</td><td>${p.missed}</td></tr>`; }).join("")}</tbody></table>
     <p class="quiet" style="margin-top:10px">${t("Most completed days wins, and rest days count. If it's a tie at the end, extra push-ups decide.")}</p></section>
   <section class="band dark"><h2>${t("The month")}</h2><div class="months">
     <div class="scale" style="--n:${length}" aria-hidden="true">${[1, 8, 15, 22, 29].filter(d => d <= length).map(d => `<span style="grid-column:${d}">${d}</span>`).join("")}</div>
-    ${order.map(p => month(p, c, length)).join("")}</div>
+    ${order.filter(p => !p.left).map(p => month(p, c, length)).join("")}</div>
     <div class="key"><span><span class="squares"><i class="full"></i></span>${t("{goal} done", { goal: c.goal })}</span><span><span class="squares"><i style="--p:50%"></i></span>${t("In progress")}</span><span><span class="squares"><i class="miss" style="--p:40%"></i></span>${lang === "pl" ? t("Missed day") : "Missed"}</span><span><span class="squares"><i class="rested"></i></span>${t("Rest day")}</span></div></section>
   ${pot}
   ${pics}
   ${after || c.frozen ? "" : `<section class="band ${pot && !pics ? "dark" : "lime"} invite"><h2>${t("Invite friends")}</h2><button class="solid" id="invite">${t("Share invite")}</button>
     <p class="quiet">${t(during ? "Anyone can still join. The days before they join count as missed." : "The more friends, the better the race. Your link fills in the code for them.")} ${t("Each team can have up to {max} people.", { max: TEAM_MAX })}</p></section>
   ${remindersBox()}`}
-  <p class="foot"><button class="link" id="rules">${t("Read the rules")}</button></p>`;
+  <p class="foot"><button class="link" id="rules">${t("Read the rules")}</button></p>${after || c.frozen ? "" : `<p class="foot leave"><button class="link danger" id="leave">${t("Leave the challenge")}</button></p>`}`;
 
   Athlete.show(false);
   wireLang(app, home);
   $("#rules").onclick = openRules;
+  if ($("#leave")) $("#leave").onclick = openLeave;
   if ($("#invite")) $("#invite").onclick = shareInvite;
   if ($("#howto")) $("#howto").onclick = openVideo;
   if ($("#photos")) $("#photos").onclick = openPhotos;
@@ -615,9 +619,9 @@ function finish(order, me) {
   const title = board.final && !best ? t("Nobody finished a day in {month}", { month: monthName(board.challenge.start) }) : board.final ? t(top.length > 1 ? "{name} win {month}" : "{name} wins {month}", { month: monthName(board.challenge.start), name: esc(top.join(t(" and "))) }) : t("Final results are close");
   const notes = [];
   if (!board.final) notes.push(t("The results become final 24 hours after everyone's last day. Until then, the organizer can still fix a mistake."));
-  else if (best && top.length === 1 && order.filter(p => p.done === best).length > 1) notes.push(t("It was a tie, so extra push-ups decided it."));
+  else if (best && top.length === 1 && order.filter(p => p.done === best && !p.left).length > 1) notes.push(t("It was a tie, so extra push-ups decided it."));
   const inPot = board.players.filter(p => p.pot), takers = inPot.filter(p => p.pot_rank === 1).map(p => p.name);
-  if (board.final && inPot.length > 1) notes.push(`<b>${!inPot.some(p => p.done) ? t("Nobody wins the pot. Everyone in it gets their own money back.") : t(takers.length > 1 ? "{name} split the {money} pot." : "{name} wins the {money} pot.", { name: esc(takers.join(t(" and "))), money: money(inPot.length * board.challenge.stake) })}</b>`);
+  if (board.final && inPot.length > 1) notes.push(`<b>${!inPot.some(p => p.done && !p.left) ? t("Nobody wins the pot. Everyone in it gets their own money back.") : t(takers.length > 1 ? "{name} split the {money} pot." : "{name} wins the {money} pot.", { name: esc(takers.join(t(" and "))), money: money(inPot.length * board.challenge.stake) })}</b>`);
   notes.push(t("Your days done: {days}. Your extra push-ups: {extra}.", { days: me.done, extra: num(board.my_extra) }) + (board.extras_hidden ? " " + t(HIDDEN) : ""));
   return `<div class="winner">${board.final && best ? `<div class="faces">${order.filter(p => p.rank === 1).slice(0, 4).map(p => face(p, 110)).join("")}</div>` : ""}<h1>${title}</h1>${notes.map(n => `<p>${n}</p>`).join("")}</div>`;
 }
@@ -1033,7 +1037,7 @@ async function shareInvite() {
 
 function openRules() {
   const pot = board.challenge.pot_on;
-  open(t("The rules"), rulesList(pot ? [...RULES, POT_RULE] : RULES) + (pot ? `<button class="link" id="morepot">${t("How to win the pot")}</button>` : ""));
+  open(t("The rules"), rulesList(pot ? [...RULES, LEAVE_RULE, POT_RULE] : [...RULES, LEAVE_RULE]) + (pot ? `<button class="link" id="morepot">${t("How to win the pot")}</button>` : ""));
   if (pot) $("#morepot").onclick = openPotRules;
   sheet.scrollTop = 0;
 }
@@ -1041,6 +1045,54 @@ function openRules() {
 function openPotRules() {
   open(t("How to win the pot"), potRules());
   sheet.scrollTop = 0;
+}
+
+// Clears this player from the phone and goes back to the front page.
+function forget() {
+  store.set(null); board = null; reminders = null; photos = photosFor = null; dropFaces(); version++; shown = 0; sheet.close(); landing(); scrollTo(0, 0);
+}
+
+// Codes of teams somebody left on this phone, so they can't just join again under another name.
+const LEFT = "pushups.left", plainCode = c => String(c || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+const leftCodes = () => { try { return JSON.parse(localStorage.getItem(LEFT)) || []; } catch { return []; } };
+
+function openLeave() {
+  const c = board.challenge, me = board.players.find(p => p.id === board.me), n = { money: money(c.stake) };
+  if (me.organizer && board.players.some(p => !p.left && p.id !== me.id)) {
+    open(t("Leave the challenge"), `<p>${t("You're the organizer, so choose who takes over first. Tap a player, then Make organizer.")}</p>
+      <div class="ask"><button class="solid" id="pick">${t("Manage challenge")}</button><button class="outline" id="stay">${t("Cancel")}</button></div>`);
+    $("#pick").onclick = openAdmin; $("#stay").onclick = () => sheet.close();
+    return;
+  }
+  open(t("Leave the challenge"), `<p class="banner"><b>${t("Once you leave, you can't come back to this team.")}</b>${t("You can still start or join a different challenge.")}</p>
+    <ul class="leaving"><li>${t("Your name and completed days stay in the standings, marked as left.")}</li>
+      ${me.pot ? `<li><b>${t("Your {money} stays in the pot, and you can't win it any more.", n)}</b></li>` : ""}
+      ${me.face ? `<li>${t("Your profile photo is deleted.")}</li>` : ""}
+      ${photosFor === board.me && Object.keys(photos || {}).length ? `<li>${t("You won't be able to open your before and after photos in the app. Save a copy first.")}</li>` : ""}</ul>
+    <p class="error" role="alert"></p>
+    <div class="ask"><button class="solid" id="stay">${t("Stay in")}</button><button class="outline" id="go">${t("Leave the challenge")}</button></div>`);
+  sheet.scrollTop = 0;
+  $("#stay").onclick = () => sheet.close();
+  // Asked inside the panel, because some in-app browsers block the usual question box.
+  $("#go").onclick = () => {
+    $(".ask", sheet).innerHTML = `<p class="sure" role="alert"><b>${t("Leave for good? This can't be undone.")}</b></p><button class="solid" id="stay">${t("Stay in")}</button><button class="outline" id="gone">${t("Yes, leave for good")}</button>`;
+    $("#stay").onclick = () => sheet.close(); $("#stay").focus();
+    $("#gone").onclick = async () => {
+      if (busy) return;
+      const buttons = sheet.querySelectorAll(".ask button"); buttons.forEach(b => b.disabled = true); busy = true;
+      try {
+        await call("leave_challenge", { p_token: store.get() });
+        try { localStorage.setItem(LEFT, JSON.stringify([...leftCodes(), plainCode(c.invite_code)].slice(-50))); } catch {}
+        busy = false; forget(); toast(t("You've left the challenge"));
+        phonePush().then(sub => sub?.unsubscribe()).catch(() => {});
+      } catch (e) {
+        busy = false;
+        if (e.code === "session" || e.code === "stale") return handle(e);
+        $(".error", sheet).textContent = e.message || t("Something went wrong. Try again."); buttons.forEach(b => b.disabled = false);
+        if (e.code) refresh(true);
+      }
+    };
+  };
 }
 
 function openMenu() {
@@ -1062,7 +1114,7 @@ function openMenu() {
   $("#myname").onclick = openMyName;
   $("#mypassword").onclick = openMyPassword;
   $("#out").onclick = async () => {
-    const token = store.get(); store.set(null); board = null; reminders = null; photos = photosFor = null; dropFaces(); version++; shown = 0; sheet.close(); landing(); scrollTo(0, 0);
+    const token = store.get(); forget();
     try {   // this phone shouldn't be reminded any more
       const sub = await phonePush();
       if (sub) { await sub.unsubscribe(); await call("set_reminders", { p_token: token, p_endpoint: sub.endpoint, p_p256dh: "", p_auth: "", p_morning: false, p_evening: false }); }
@@ -1114,11 +1166,12 @@ function openAdmin() {
   const inPot = board.players.filter(p => p.pot);
   const team = `<h3>${t(c.team ? "Change the team name" : "Name your team")}</h3><form id="team" novalidate>${teamField(c.team || "")}<p class="error" role="alert"></p><button class="solid">${t("Save team name")}</button></form>`;
   open(t("Manage challenge"), `${c.team ? "" : team}
-    <h3>${t("Players ({n} of {max})", { max: TEAM_MAX, n: board.players.length })}</h3>
+    <h3>${t("Players ({n} of {max})", { max: TEAM_MAX, n: board.players.filter(p => !p.left).length })}</h3>
     <p class="quiet">${t("Tap a player to fix a day, reset their password, rename or remove them.")}</p>
     <ul class="people">${board.players.map(p => {
       const notes = [t("Days: {done}, missed: {missed}, rest: {rests}", { ...p, rests: p.rests.length })];
       if (p.organizer) notes.unshift(t("Organizer"));
+      if (p.left) notes.unshift(t("Left"));
       if (p.pot) notes.push(t(p.paid ? "Pot: paid" : "Pot: not paid yet"));
       return `<li><button data-player="${p.id}">${face(p, 44)}<b>${esc(p.name)}</b><span>${notes.join(" | ")}</span></button></li>`; }).join("")}</ul>
     ${inPot.length ? `<p class="quiet">${t("Paid into the pot: {n} of {all}", { n: inPot.filter(p => p.paid).length, all: inPot.length })}</p>` : ""}
@@ -1144,18 +1197,18 @@ function openPlayer(id) {
     <button class="link" id="back">${t("Back to all players")}</button>
     ${p.pot ? `<h3>${t("Money pot")}</h3><p>${t(p.paid ? "{name} has paid {money}." : "{name} hasn't paid the {money} yet.", { name: esc(p.name), money: money(c.stake) })}</p>
       <button class="${p.paid ? "link" : "solid"}" id="paid">${t(p.paid ? "Mark as not paid" : "Mark as paid")}</button>${self || board.final ? "" : `<br><button class="link danger" id="potout">${t("Take {name} out of the pot", { name: esc(p.name) })}</button>`}` : ""}
-    <h3>${t("Fix a day")}</h3>
+    ${p.left ? `<p class="banner">${t("{name} left the challenge and can't come back.", { name: esc(p.name) })}</p>` : `<h3>${t("Fix a day")}</h3>
     ${board.final ? `<p class="quiet">${t("The results are final, so this can't be changed any more.")}</p>` : p.today >= c.start ? `<form id="fix" novalidate>
       <label>${t("Day")}<input name="day" type="date" min="${c.start}" max="${lastDay}" value="${lastDay}"></label>
       <label>${t("Total for that day")}<small>${t("This replaces everything logged that day, including private extras.")}</small><input name="total" type="number" inputmode="numeric" min="0" max="5000"></label>
-      <p class="error" role="alert"></p><button class="solid">${t("Save total")}</button></form>` : `<p class="quiet">${t("Available once the challenge starts.")}</p>`}
+      <p class="error" role="alert"></p><button class="solid">${t("Save total")}</button></form>` : `<p class="quiet">${t("Available once the challenge starts.")}</p>`}`}
     <h3>${t("Change the name")}</h3><form id="rename" novalidate><label>${t("Name / username")}<small>${t("This is also the name used to sign in.")}</small><input name="name" maxlength="20" value="${esc(p.name)}" autocomplete="off"></label>
       <p class="error" role="alert"></p><button class="solid">${t("Save name")}</button></form>
     ${p.face && !self ? `<h3>${t("Profile photo")}</h3><p>${face(p, 84)}</p><button class="link danger" id="dropface">${t("Remove photo")}</button>` : ""}
-    ${self ? `<h3>${t("Change your password")}</h3><button class="outline" id="ownpin">${t("Change your password")}</button>` : `<h3>${t("Reset the password")}</h3><form id="pin" novalidate><label>${t("New password")}<small>${t("This signs them out everywhere and hides their earlier extras, which still count in a tie. Send them the new password yourself.")}</small><input name="pin" maxlength="72" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"></label>
+    ${p.left ? "" : self ? `<h3>${t("Change your password")}</h3><button class="outline" id="ownpin">${t("Change your password")}</button>` : `<h3>${t("Reset the password")}</h3><form id="pin" novalidate><label>${t("New password")}<small>${t("This signs them out everywhere and hides their earlier extras, which still count in a tie. Send them the new password yourself.")}</small><input name="pin" maxlength="72" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"></label>
       <p class="error" role="alert"></p><button class="solid">${t("Save password")}</button></form>`}
-    ${self ? "" : `<h3>${t("Make organizer")}</h3><p class="quiet">${t("Hands these controls to {name}. You stay in as a player.", { name: esc(p.name) })}</p>
-      <button class="link" id="handover">${t("Make {name} the organizer", { name: esc(p.name) })}</button>${board.final ? "" : `
+    ${self ? "" : `${p.left ? "" : `<h3>${t("Make organizer")}</h3><p class="quiet">${t("Hands these controls to {name}. You stay in as a player.", { name: esc(p.name) })}</p>
+      <button class="link" id="handover">${t("Make {name} the organizer", { name: esc(p.name) })}</button>`}${board.final ? "" : `
     <h3>${t("Remove from the challenge")}</h3><p class="quiet">${t("Deletes the player and all their push-ups. To keep them from coming back, get a new code afterwards.")}</p>
       <button class="link danger" id="remove">${t("Remove {name}", { name: esc(p.name) })}</button>`}`}`);
   sheet.scrollTop = 0;
@@ -1177,7 +1230,7 @@ function openPlayer(id) {
   }
   onSubmit($("#rename"), v => manage("organizer_update_player", { p_player: id, p_name: v.name }, t("Name saved"), again));
   if (self) $("#ownpin").onclick = openMyPassword;
-  else onSubmit($("#pin"), v => manage("organizer_reset_pin", { p_player: id, p_pin: v.pin }, t("Password saved for {name}", { name: p.name }), again));
+  else if ($("#pin")) onSubmit($("#pin"), v => manage("organizer_reset_pin", { p_player: id, p_pin: v.pin }, t("Password saved for {name}", { name: p.name }), again));
   onTap("#dropface", async () => {
     if (confirm(t("Remove the photo of {name}?", { name: p.name }))) await manage("organizer_remove_face", { p_player: id }, t("Photo removed"), again);
   });

@@ -102,6 +102,7 @@ alter table private.players add column if not exists made_from text;
 alter table private.challenge add column if not exists made_from text;
 -- When the organizer sets a player's password: the extras from before stay hidden, even from that account.
 alter table private.challenge add column if not exists frozen_at timestamptz;  -- frozen by the owner: players can look, but nothing can change
+alter table private.players add column if not exists left_at timestamptz;  -- left the challenge for good; the row stays so the others see it
 alter table private.players add column if not exists extras_hidden_at timestamptz;
 alter table private.players add column if not exists pin_temp boolean not null default false;
 
@@ -129,7 +130,7 @@ language sql immutable as $$ select json_build_object('error', p_code, 'message'
 create or replace function private.whoami(p_token text) returns private.players
 language sql stable as $$
   select p.* from private.players p join private.sessions s on s.player_id = p.id
-  where s.token_hash = private.hash_token(p_token)
+  where s.token_hash = private.hash_token(p_token) and p.left_at is null
 $$;
 
 create or replace function private.today_for(p_tz text) returns date
@@ -188,7 +189,7 @@ language sql stable as $$ select exists (select 1 from private.challenge where i
 create or replace function private.finished(p_challenge int) returns boolean
 language sql stable as $$
   select coalesce(bool_and(((c.end_date + 1)::timestamp at time zone p.tz) + interval '24 hours' <= private.clock()), false)
-  from private.players p join private.challenge c on c.id = p.challenge_id where c.id = p_challenge
+  from private.players p join private.challenge c on c.id = p.challenge_id where c.id = p_challenge and p.left_at is null
 $$;
 
 create or replace function private.new_session(p_player uuid) returns text
@@ -207,7 +208,7 @@ end $$;
 create or replace function private.board(p_me private.players) returns json
 language sql stable as $$
   with c as (select start_date, end_date, goal, invite_code, stake, rest_days, pot_on, currency, team, frozen_at from private.challenge where id = p_me.challenge_id),
-  p as (select pl.*, private.today_for(pl.tz) as today from private.players pl where pl.challenge_id = p_me.challenge_id),
+  p as (select pl.*, least(private.today_for(pl.tz), (pl.left_at at time zone pl.tz)::date) as today from private.players pl where pl.challenge_id = p_me.challenge_id),
   f as (select private.finished(p_me.challenge_id) as final),
   d as (select s.player_id, s.day, sum(s.reps)::int as total from private.sets s join p on p.id = s.player_id group by 1, 2),
   -- every challenge day that has begun for each player
@@ -232,9 +233,9 @@ language sql stable as $$
     from cal cross join c left join lost on lost.id = cal.id group by cal.id
   ),
   place as (
-    select p.id, rank() over (order by coalesce(stat.done, 0) desc,
+    select p.id, rank() over (order by p.left_at is not null, coalesce(stat.done, 0) desc,
       case when f.final then coalesce(stat.extra, 0) else 0 end desc)::int as rank,
-      rank() over (partition by p.in_pot order by coalesce(stat.done, 0) desc,
+      rank() over (partition by p.in_pot order by p.left_at is not null, coalesce(stat.done, 0) desc,
       case when f.final then coalesce(stat.extra, 0) else 0 end desc)::int as pot_rank
     from p cross join f left join stat on stat.id = p.id
   ),
@@ -259,12 +260,12 @@ language sql stable as $$
        'pot_open', private.today_for(p_me.tz) < start_date,
        'invite_code', invite_code) from c),
     'players', (select json_agg(json_build_object(
-       'id', p.id, 'name', p.name, 'face', (select f.version from private.faces f where f.player_id = p.id), 'tz', case when p.id = p_me.id then p.tz end, 'organizer', p.is_organizer, 'today', p.today,
+       'id', p.id, 'name', p.name, 'face', (select f.version from private.faces f where f.player_id = p.id), 'tz', case when p.id = p_me.id then p.tz end, 'organizer', p.is_organizer, 'left', p.left_at is not null, 'today', p.today,
        'sets', coalesce((select json_agg(json_build_object('id', s.id, 'reps',
                   case when p.id = p_me.id and s.created_at > coalesce(p_me.extras_hidden_at, '-infinity') then s.reps else least(s.reps, c.goal - s.before) end)
                   order by s.created_at, s.id)
                 from today_sets s where s.player_id = p.id and (s.before < c.goal or p.id = p_me.id and s.created_at > coalesce(p_me.extras_hidden_at, '-infinity'))), '[]'::json),
-       'rank', place.rank, 'pot', p.in_pot, 'paid', p.in_pot and p.paid, 'pot_rank', case when p.in_pot then place.pot_rank end,
+       'rank', place.rank, 'pot', p.in_pot, 'paid', p.in_pot and p.paid, 'pot_rank', case when p.in_pot and p.left_at is null then place.pot_rank end,
        'done', coalesce(stat.done, 0), 'missed', coalesce(stat.missed, 0), 'rests', coalesce(stat.rests, '[]'::json),
        'streak', coalesce(stat.streak, 0), 'total', coalesce(stat.total, 0),
        'days', coalesce(stat.days, '{}'::json)) order by p.created_at)
@@ -281,6 +282,7 @@ begin
   select * into v from private.players where request_id = p_request;
   if not found then return null; end if;
   if private.check_pin(v.id, p_pin) <> 'ok' then return private.err('login', 'That username and password don''t match.'); end if;
+  if v.left_at is not null then return private.err('left', 'You left this challenge, so you can''t come back to it.'); end if;
   return json_build_object('token', private.new_session(v.id), 'board', private.board(v));
 end $$;
 
@@ -295,13 +297,15 @@ begin
     return private.err('pin', 'Use a password with at least 6 characters.'); end if;
   if not exists (select 1 from pg_catalog.pg_timezone_names where name = p_tz) then
     return private.err('tz', 'Your phone''s time zone wasn''t recognized.'); end if;
+  if exists (select 1 from private.players where challenge_id = p_challenge.id and lower(name) = lower(v_name) and left_at is not null) then
+    return private.err('name', 'A player with this name left the challenge, and nobody can come back after leaving. If that wasn''t you, pick another name.'); end if;
   if exists (select 1 from private.players where challenge_id = p_challenge.id and lower(name) = lower(v_name)) then
     return json_build_object('error', 'taken', 'message', 'That name is already taken. Pick a different username or add an initial.',
       'suggestions', (select coalesce(json_agg(s.name), '[]'::json) from (
         select x.name from unnest(array[v_name || ' 2', 'Iron ' || v_name, v_name || ' 100', 'Coach ' || v_name]) with ordinality x(name, n)
         where char_length(x.name) <= 20 and not exists (select 1 from private.players
           where challenge_id = p_challenge.id and lower(name) = lower(x.name)) order by x.n limit 3) s)); end if;
-  if (select count(*) from private.players where challenge_id = p_challenge.id) >= 50 then
+  if (select count(*) from private.players where challenge_id = p_challenge.id and left_at is null) >= 50 then
     return private.err('full', 'This challenge is full.'); end if;
   if (select count(*) from private.players where made_from = v_from and created_at > now() - interval '1 day') >= 60 then
     return private.err('busy', 'Too many new players from this connection today. Try again tomorrow.'); end if;
@@ -382,7 +386,8 @@ create or replace function public.sign_in(p_name text, p_pin text, p_code text d
 language plpgsql security definer set search_path = '' as $$
 declare v_me private.players; v_ids uuid[]; v_code text := upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g')); v_check text;
 begin
-  select array_agg(p.id) into v_ids from private.players p join private.challenge c on c.id = p.challenge_id
+  -- Someone who left only counts if nobody still playing has that name.
+  select coalesce(array_agg(p.id) filter (where p.left_at is null), array_agg(p.id)) into v_ids from private.players p join private.challenge c on c.id = p.challenge_id
    where lower(p.name) = lower(private.tidy(coalesce(p_name, '')))
      and (v_code = '' or c.invite_code = v_code);
   if v_ids is null then
@@ -394,6 +399,7 @@ begin
   if v_check = 'locked' then return private.err('locked', 'Too many wrong tries. Wait 15 minutes, or ask your organizer to reset your password.'); end if;
   if v_check <> 'ok' then return private.err('login', 'That username and password don''t match.'); end if;
   select * into v_me from private.players where id = v_ids[1];
+  if v_me.left_at is not null then return private.err('left', 'You left this challenge, so you can''t come back to it.'); end if;
   return json_build_object('token', private.new_session(v_me.id), 'board', private.board(v_me));
 end $$;
 
@@ -530,6 +536,25 @@ begin
   return private.board(private.whoami(p_token));
 end $$;
 
+-- Leaving is final. The name, days and pot entry stay, so the others can see it; everything that signs the player in goes.
+create or replace function public.leave_challenge(p_token text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token); v_ch private.challenge;
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  select * into v_ch from private.challenge where id = v_me.challenge_id for update;
+  if v_ch.frozen_at is not null then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
+  if private.today_for(v_me.tz) > v_ch.end_date then return private.err('over', 'The challenge has finished.'); end if;
+  if (select is_organizer from private.players where id = v_me.id)
+     and exists (select 1 from private.players where challenge_id = v_ch.id and id <> v_me.id and left_at is null) then
+    return private.err('organizer', 'Make someone else the organizer before you leave.'); end if;
+  update private.players set left_at = private.clock(), is_organizer = false where id = v_me.id;
+  delete from private.faces where player_id = v_me.id;
+  delete from private.push_phones where player_id = v_me.id;
+  delete from private.sessions where player_id = v_me.id;
+  return json_build_object('ok', true);
+end $$;
+
 -- ---------- Profile photos ----------
 -- Small square JPEGs, seen only by players in the same challenge. The home screen data carries
 -- just a version, so the app downloads a photo once and again only when it changes.
@@ -585,7 +610,7 @@ begin
   if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
   if private.finished(v_me.challenge_id) then
     return private.err('final', 'The results are final, so this can''t be changed any more.'); end if;
-  select tz into v_tz from private.players where id = p_player and challenge_id = v_me.challenge_id;
+  select tz into v_tz from private.players where id = p_player and challenge_id = v_me.challenge_id and left_at is null;
   if v_tz is null then return private.err('player', 'That player is no longer in the challenge.'); end if;
   if p_total is null or p_total not between 0 and 5000 then
     return private.err('reps', 'Enter a total from 0 to 5000.'); end if;
@@ -614,7 +639,7 @@ begin
   if char_length(coalesce(p_pin, '')) < 6 or octet_length(p_pin) > 72 then
     return private.err('pin', 'Use a password with at least 6 characters.'); end if;
   update private.players set pin_hash = extensions.crypt(p_pin, extensions.gen_salt('bf', 10)),
-    failed = 0, locked_until = null, pin_temp = true, extras_hidden_at = clock_timestamp() where id = p_player and challenge_id = v_me.challenge_id;
+    failed = 0, locked_until = null, pin_temp = true, extras_hidden_at = clock_timestamp() where id = p_player and challenge_id = v_me.challenge_id and left_at is null;
   if not found then return private.err('player', 'That player is no longer in the challenge.'); end if;
   delete from private.login_tries where player_id = p_player;
   delete from private.sessions where player_id = p_player;
@@ -665,7 +690,7 @@ begin
   if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
   if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
   perform 1 from private.challenge where id = v_me.challenge_id for update;
-  if p_player = v_me.id or not exists (select 1 from private.players where id = p_player and challenge_id = v_me.challenge_id) then
+  if p_player = v_me.id or not exists (select 1 from private.players where id = p_player and challenge_id = v_me.challenge_id and left_at is null) then
     return private.err('player', 'That player is no longer in the challenge.'); end if;
   update private.players set is_organizer = false where id = v_me.id;
   update private.players set is_organizer = true where id = p_player;
@@ -970,12 +995,12 @@ begin
   if not private.owner_ok(p_owner) then return private.err('owner', 'Please sign in again.'); end if;
   return json_build_object(
     'teams', (select count(*) from private.challenge),
-    'players', (select count(*) from private.players),
+    'players', (select count(*) from private.players where left_at is null),
     'active', (select count(distinct player_id) from private.sets where created_at > now() - interval '7 days'),
     'list', (select coalesce(json_agg(x order by x.start desc, x.players desc, x.id), '[]') from (
       select c.id, c.team, c.start_date as start, c.end_date as "end", c.created_at as created, c.frozen_at is not null as frozen,
         (select p.name from private.players p where p.challenge_id = c.id and p.is_organizer) as organizer,
-        (select count(*) from private.players p where p.challenge_id = c.id) as players,
+        (select count(*) from private.players p where p.challenge_id = c.id and p.left_at is null) as players,
         (select count(*) from private.players p where p.challenge_id = c.id and exists (
           select 1 from private.sets s where s.player_id = p.id and s.created_at > now() - interval '7 days')) as active
       from private.challenge c order by c.id desc limit 1000) x));
@@ -998,7 +1023,7 @@ begin
   if not private.owner_ok(p_owner) then return private.err('owner', 'Please sign in again.'); end if;
   perform 1 from private.challenge where id = p_team for update;
   if not found then return private.err('gone', 'That team no longer exists.'); end if;
-  if (select count(*) from private.players where challenge_id = p_team) is distinct from p_players then
+  if (select count(*) from private.players where challenge_id = p_team and left_at is null) is distinct from p_players then
     return private.err('changed', 'Someone just joined or left this team. Check it and try again.'); end if;
   delete from private.challenge where id = p_team;
   return public.owner_teams(p_owner);
@@ -1012,7 +1037,7 @@ begin
     where n.nspname = 'public' and p.proname in ('join_challenge','create_challenge','sign_in','sign_out','get_board','log_set',
       'undo_set','set_pot','set_rest','organizer_set_day','organizer_reset_pin','organizer_remove_player',
       'organizer_update_player','organizer_hand_over','organizer_new_code','organizer_remove_from_pot',
-      'get_reminders','set_reminders','change_name','change_password',
+      'get_reminders','set_reminders','change_name','change_password','leave_challenge',
       'set_face','get_faces','organizer_remove_face','organizer_set_team',
       'owner_setup','owner_sign_in','owner_sign_out','owner_teams','owner_freeze_team','owner_delete_team')
   loop
