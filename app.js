@@ -260,12 +260,16 @@ const potRules = () => {
 };
 const rulesList = (rules = RULES) => `<dl class="rules dark">${rules.map(([a, b]) => `<div><dt>${t(a, { max: TEAM_MAX, ...(a === POT_RULE[0] ? { money: money(board.challenge.stake) } : {}) })}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>`;
 
+// The day a month's challenge starts: the 1st, except January 2027, which starts on the 2nd. Same as private.first_day in the database.
+const firstDay = (year, month) => { const d = new Date(year, month, 1); if (d.getFullYear() === 2027 && d.getMonth() === 0) d.setDate(2); return d; };
+// 0 if this month's challenge can still be started today, otherwise 1.
+const nextMonth = now => now.getDate() <= firstDay(now.getFullYear(), now.getMonth()).getDate() ? 0 : 1;
+
 function landing() {
-  // The next challenge anyone can still start: the 1st of the coming month.
-  const now = new Date(), first = now.getDate() === 1 ? 0 : 1;
-  const start = new Date(now.getFullYear(), now.getMonth() + first, 1);
-  const length = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate();
-  const days = Math.round((Date.UTC(start.getFullYear(), start.getMonth(), 1) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
+  // The next challenge anyone can still start.
+  const now = new Date(), start = firstDay(now.getFullYear(), now.getMonth() + nextMonth(now));
+  const length = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate() - start.getDate() + 1;
+  const days = Math.round((Date.UTC(start.getFullYear(), start.getMonth(), start.getDate()) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
   const total = num(Math.min(3000, length * 100));   // a round number; February has fewer
   const link = (url, name) => `<a href="${url}" target="_blank" rel="noopener">${name}</a>`;
 
@@ -377,8 +381,8 @@ function gate(mode, message = "", askCode = false) {
   const join = mode === "join", start = mode === "start", fresh = join || start;
   const kept = Object.fromEntries(new FormData($("form", app) || undefined));
   const now = new Date(), months = [];
-  for (let i = now.getDate() === 1 ? 0 : 1; months.length < 12; i++) {
-    const d = new Date(Date.UTC(now.getFullYear(), now.getMonth() + i, 1)), iso = d.toISOString().slice(0, 10);
+  for (let i = nextMonth(now); months.length < 12; i++) {
+    const first = firstDay(now.getFullYear(), now.getMonth() + i), d = new Date(Date.UTC(first.getFullYear(), first.getMonth(), first.getDate())), iso = d.toISOString().slice(0, 10);
     months.push(`<option value="${iso}">${monthName(iso)} ${d.getUTCFullYear()}</option>`);
   }
   app.innerHTML = `<div class="gate small"><div class="scene">${GYM}

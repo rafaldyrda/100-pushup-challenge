@@ -118,7 +118,7 @@ language sql volatile as $$
 $$;
 
 insert into private.challenge (id, start_date, end_date, goal, invite_code, pot_on)
-values (1, '2027-01-01', '2027-01-31', 100, private.new_code(), true)
+values (1, '2027-01-02', '2027-01-31', 100, private.new_code(), true)
 on conflict (id) do nothing;
 
 -- ---------- Internal helpers ----------
@@ -184,6 +184,10 @@ begin
   delete from private.login_tries where tried_at < v_now - interval '1 day';
   return 'wrong';
 end $$;
+
+-- The day a month's challenge starts: the 1st, except January 2027, which starts on the 2nd.
+create or replace function private.first_day(p_month date) returns date
+language sql immutable as $$ select date_trunc('month', p_month::timestamp)::date + case when date_trunc('month', p_month::timestamp)::date = '2027-01-01' then 1 else 0 end $$;
 
 -- Frozen by the app's owner on the owner page.
 create or replace function private.frozen(p_challenge int) returns boolean
@@ -351,7 +355,7 @@ drop function if exists public.create_challenge(date, text, text, text, boolean,
 create or replace function public.create_challenge(p_month date, p_name text, p_pin text, p_tz text, p_pot boolean default false,
   p_stake int default null, p_currency text default null, p_team text default null, p_request uuid default null) returns json
 language plpgsql security definer set search_path = '' as $$
-declare v_challenge private.challenge; v_start date := date_trunc('month', p_month)::date; v_today date; v_result json;
+declare v_challenge private.challenge; v_start date := private.first_day(p_month); v_today date; v_result json;
   v_team text := private.tidy(p_team);  -- null only from phones still on an older version of the app
   v_from text := private.caller();
 begin
@@ -376,7 +380,7 @@ begin
      or (select count(*) from private.challenge) >= 5000 then
     return private.err('busy', 'Too many new challenges right now. Try again tomorrow.'); end if;
   insert into private.challenge (start_date, end_date, goal, invite_code, pot_on, stake, currency, team, made_from)
-  values (v_start, (v_start + interval '1 month - 1 day')::date, 100, private.new_code(),
+  values (v_start, (date_trunc('month', v_start) + interval '1 month - 1 day')::date, 100, private.new_code(),
     p_stake is not null, coalesce(p_stake, 100), case when p_stake is null then 'PLN' else p_currency end, v_team, v_from)
   returning * into v_challenge;
   v_result := private.add_player(v_challenge, p_name, p_pin, p_tz, p_pot, p_request);

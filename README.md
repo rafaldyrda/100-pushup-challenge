@@ -38,7 +38,7 @@ Put those two values in `config.js`. Both are meant to be public. **Never** put 
 English and Polish. The app follows the phone's language, and players can switch on the sign-in screen or by using the flag menu. To change a translation, edit `lang.js`.
 
 ## Challenges
-Each challenge covers one calendar month and has its own invite code, players, standings and pot. Whoever starts it is the organizer. A phone is signed in to one challenge at a time. At most 300 new challenges can be started per day, 10 from one connection.
+Each challenge covers one calendar month (January 2027 starts on the 2nd) and has its own invite code, players, standings and pot. Whoever starts it is the organizer. A phone is signed in to one challenge at a time. At most 300 new challenges can be started per day, 10 from one connection.
 
 ## Inviting
 Every player has an **Invite friends** section on the tracking page. It shares a link that fills in the invite code. Only the organizer can replace the code.
