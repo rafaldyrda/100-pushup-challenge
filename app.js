@@ -550,6 +550,7 @@ function home() {
     ${during && total < c.goal ? resting
       ? `<p class="banner resting">${t("Rest day. Today counts as completed. Do 100 anyway and you get the rest day back.")} <button class="link" id="rest">${t("Cancel rest day")}</button></p>`
       : `<div class="rest"><button class="outline" id="rest" ${restLeft > 0 ? "" : "disabled"}>${t("Rest day")}</button><span class="quiet">${t("For real muscle pain. {n} of {all} left this month.", { n: Math.max(0, restLeft), all: c.rest_days })}</span></div>` : ""}
+    ${before ? `<div class="rest"><button class="outline" disabled>${t("Rest day")}</button><span class="quiet">${t("{n} rest days, available from {day}. A rest day counts as completed.", { n: c.rest_days, day: niceDay(c.start) })}</span></div>` : ""}
     ${total >= c.goal && !before ? `<p class="banner">${t("100 is all you need. Extra push-ups are private and only count if there's a tie at the end.")}${board.my_extra ? ` <b>${t("Your extras this month: {n}", { n: num(board.my_extra) })}</b>` : ""}${board.extras_hidden ? " " + t(HIDDEN) : ""}</p>` : ""}
     ${before ? `<p class="banner">${t("You can practice now. Scoring starts on {day}, when everyone goes back to zero.", { day: niceDay(c.start) })}</p>` : ""}
   </div>`}

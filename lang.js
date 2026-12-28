@@ -400,6 +400,7 @@ const POLISH = {
   "In real muscle pain? Tap Rest day. It counts as a completed day, just like doing 100, and shows in its own color.": "Mocno bolą mięśnie? Dotknij Dzień odpoczynku. Liczy się jak zaliczony dzień, tak samo jak 100 pompek, i ma własny kolor.",
   "Rest day": "Dzień odpoczynku",
   "Rest day. Today counts as completed. Do 100 anyway and you get the rest day back.": "Dzień odpoczynku. Dzisiaj jest zaliczone. Jeśli mimo to zrobisz 100, odzyskasz dzień odpoczynku.",
+  "{n} rest days, available from {day}. A rest day counts as completed.": "Dni odpoczynku: {n}. Dostępne od {day}. Taki dzień liczy się jako zaliczony.",
   "Cancel rest day": "Anuluj odpoczynek",
   "For real muscle pain. {n} of {all} left this month.": "Na prawdziwy ból mięśni. Zostało w tym miesiącu: {n} z {all}.",
   "Read the rules": "Zobacz zasady",
