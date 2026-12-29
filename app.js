@@ -271,6 +271,12 @@ const MUSCLES = [
   ["Rib muscles", "They hold your shoulder blades in place, so your shoulders stay steady while you push.", 1]
 ];
 
+const muscleSection = () => `<section class="band white muscles" data-lang="${lang}"><h2>${t("The muscles you'll build")}</h2>
+  <p class="lead-in">${t("One exercise, half your body. Lime muscles push you up. White ones hold you straight.")}</p>
+  ${muscleView("front", t("Front of the body, with the chest, front shoulders, abs, sides and rib muscles highlighted"), [["Shoulders", 20, 40, 118, 92], ["Chest", 760, 40, 560, 130, 1], ["Ribs", 20, 440, 212, 292], ["Core", 760, 440, 505, 400, 1]])}
+  ${muscleView("back", t("Back of the body, with the triceps and lower back highlighted"), [["Triceps", 20, 40, 88, 138], ["Lower back", 760, 440, 432, 400, 1]])}
+  <dl class="rules">${MUSCLES.map(([a, b, help]) => `<div><dt><i class="dot${help ? " help" : ""}"></i>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl></section>`;
+
 // The day a month's challenge starts: the 1st, except January 2027, which starts on the 2nd. Same as private.first_day in the database.
 const firstDay = (year, month) => { const d = new Date(year, month, 1); if (d.getFullYear() === 2027 && d.getMonth() === 0) d.setDate(2); return d; };
 // 0 if this month's challenge can still be started today, otherwise 1.
@@ -326,11 +332,7 @@ function landing() {
     <section><h2>${t("100 sounds like a lot? Split it up and stop making excuses.")}</h2>
       <ul class="split">${day.map(([n, when]) => `<li><b>${n}</b><span style="--w:${n * 5}%">${t(when)}</span></li>`).join("")}<li class="sum"><b>100</b><span>${t("Done. No excuses left.")}</span></li></ul></section>
 
-    <section class="band white muscles"><h2>${t("The muscles you'll build")}</h2>
-      <p class="lead-in">${t("One exercise, half your body. Lime muscles push you up. White ones hold you straight.")}</p>
-      ${muscleView("front", t("Front of the body, with the chest, front shoulders, abs, sides and rib muscles highlighted"), [["Shoulders", 20, 40, 118, 92], ["Chest", 760, 40, 560, 130, 1], ["Ribs", 20, 440, 212, 292], ["Core", 760, 440, 505, 400, 1]])}
-      ${muscleView("back", t("Back of the body, with the triceps and lower back highlighted"), [["Triceps", 20, 40, 88, 138], ["Lower back", 760, 440, 432, 400, 1]])}
-      <dl class="rules">${MUSCLES.map(([a, b, help]) => `<div><dt><i class="dot${help ? " help" : ""}"></i>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl></section>
+    ${muscleSection()}
 
     <section class="between">${buttons}</section>
 
@@ -550,6 +552,7 @@ function home() {
   const race = players.filter(p => !p.left && !p.cheater).map(p => ({ ...p, t: Math.min(sum(p.sets), c.goal) })).sort((a, b) => b.t - a.t);
   const order = ranked(), pot = potSection(c, after), pics = photoSection(c);
 
+  const body = $(".muscles", app);       // kept, so its pictures don't flash each time the scores refresh
   // Each section below has a different background from the ones above and below it.
   app.innerHTML = `
   <div class="scene">${GYM}<header><p>${before ? t("Starts {day}", { day: niceDay(c.start) }) : after ? t("Challenge finished") : t("Day {n} of {length}", { n, length })}</p>${langSwitch(true)}<button class="link" id="menu">${esc(me.name)}</button></header>${me.organizer && !c.frozen ? `<button class="organize" id="admin"><span>${t("You're the organizer")}</span><b>${t("Manage challenge")}</b></button>` : ""}
@@ -588,9 +591,11 @@ function home() {
   ${pics}
   ${after || c.frozen ? "" : `<section class="band ${pot && !pics ? "dark" : "lime"} invite"><h2>${t("Invite friends")}</h2><button class="solid" id="invite">${t("Share invite")}</button>
     <p class="quiet">${t(during ? "Anyone can still join. The days before they join count as missed." : "The more friends, the better the race. Your link fills in the code for them.")} ${t("Each team can have up to {max} people.", { max: TEAM_MAX })}</p></section>
+  ${muscleSection()}
   ${me.cheater ? "" : remindersBox()}`}
   <p class="foot"><button class="link" id="rules">${t("Read the rules")}</button></p>${after || c.frozen ? "" : `<p class="foot leave"><button class="link danger" id="leave">${t("Leave the challenge")}</button></p>`}`;
 
+  if (body && body.dataset.lang === lang) $(".muscles")?.replaceWith(body);
   if (me.cheater) rememberTeam(c.invite_code);
   Athlete.show(false);
   wireLang(app, home);
@@ -702,7 +707,7 @@ async function loadReminders() {
 function remindersBox() {
   const on = reminders && (reminders.morning || reminders.evening), off = reminding ? "disabled" : "";
   const pick = (kind, title, note) => `<label class="pot-choice"><input type="checkbox" data-remind="${kind}" ${reminders[kind] ? "checked" : ""} ${off}><span><b>${title}</b><small>${note}</small></span></label>`;
-  return `<section class="band white reminders"><h2>${t(on ? "Reminders on this phone" : "Daily reminders")}</h2>${on
+  return `<section class="band dark reminders"><h2>${t(on ? "Reminders on this phone" : "Daily reminders")}</h2>${on
     ? `${pick("morning", t("6 a.m."), t("Every morning of the challenge."))}${pick("evening", t("8 p.m."), t("Only if you haven't finished your 100."))}`
     : `<button class="outline" id="remind" ${off}>${t("Turn on reminders")}</button><p class="quiet">${t("A notification at 6 a.m., and another at 8 p.m. if you haven't finished your 100.")}</p>`}</section>`;
 }
