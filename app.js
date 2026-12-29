@@ -260,6 +260,17 @@ const potRules = () => {
 };
 const rulesList = (rules = RULES) => `<dl class="rules dark">${rules.map(([a, b]) => `<div><dt>${t(a, { max: TEAM_MAX, ...(a === POT_RULE[0] ? { money: money(board.challenge.stake) } : {}) })}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>`;
 
+// The body from the front or the back. Each label: text, its place, the point on the muscle, and 1 if it sits on the right.
+const muscleView = (side, alt, labels) => `<figure class="body"><img src="muscles/${side}.webp" width="1248" height="856" loading="lazy" decoding="async" alt="${alt}">
+  <svg viewBox="0 0 780 535" aria-hidden="true">${labels.map(([name, x, y, px, py, right]) => `<path d="M${right ? x - 60 : x + 60} ${y + (y < 267 ? 12 : -34)}L${px} ${py}"/><circle cx="${px}" cy="${py}" r="7"/><text x="${x}" y="${y}" ${right ? 'text-anchor="end"' : ""}>${t(name)}</text>`).join("")}</svg></figure>`;
+const MUSCLES = [
+  ["Chest", "The engine of every push-up. This is what fills out a T-shirt."],
+  ["Front shoulders", "They push together with your chest and make you look broader."],
+  ["Triceps", "The biggest muscle in your upper arm. It straightens your elbows, so want bigger arms? Start here."],
+  ["Core", "Your abs, sides and lower back work like a plank and keep your body in one line. It's the same strength that steadies you when you lift and carry.", 1],
+  ["Rib muscles", "They hold your shoulder blades in place, so your shoulders stay steady while you push.", 1]
+];
+
 // The day a month's challenge starts: the 1st, except January 2027, which starts on the 2nd. Same as private.first_day in the database.
 const firstDay = (year, month) => { const d = new Date(year, month, 1); if (d.getFullYear() === 2027 && d.getMonth() === 0) d.setDate(2); return d; };
 // 0 if this month's challenge can still be started today, otherwise 1.
@@ -314,6 +325,12 @@ function landing() {
 
     <section><h2>${t("100 sounds like a lot? Split it up and stop making excuses.")}</h2>
       <ul class="split">${day.map(([n, when]) => `<li><b>${n}</b><span style="--w:${n * 5}%">${t(when)}</span></li>`).join("")}<li class="sum"><b>100</b><span>${t("Done. No excuses left.")}</span></li></ul></section>
+
+    <section class="muscles"><h2>${t("The muscles you'll build")}</h2>
+      <p class="lead-in">${t("One exercise, half your body. Lime muscles push you up. White ones hold you straight.")}</p>
+      ${muscleView("front", t("Front of the body, with the chest, front shoulders, abs, sides and rib muscles highlighted"), [["Shoulders", 20, 40, 118, 92], ["Chest", 760, 40, 560, 130, 1], ["Ribs", 20, 440, 212, 292], ["Core", 760, 440, 505, 400, 1]])}
+      ${muscleView("back", t("Back of the body, with the triceps and lower back highlighted"), [["Triceps", 20, 40, 88, 138], ["Lower back", 760, 440, 432, 400, 1]])}
+      <dl class="rules dark">${MUSCLES.map(([a, b, help]) => `<div><dt><i class="dot${help ? " help" : ""}"></i>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>${buttons}</section>
 
     <section class="band white"><h2>${t("What you get out of it")}</h2>
       <dl class="rules">${gains.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>
