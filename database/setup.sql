@@ -757,6 +757,23 @@ begin
 end $$;
 
 -- The only way out of the pot. The organizer can't use it on themselves.
+-- Turns the money pot off for the whole team, until the first player's challenge starts. It can't be turned back on.
+create or replace function public.organizer_close_pot(p_token text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token);
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
+  if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
+  if exists (select 1 from private.players p join private.challenge c on c.id = p.challenge_id
+             where c.id = v_me.challenge_id and p.left_at is null and private.today_for(p.tz) >= c.start_date) then
+    return private.err('pot', 'The challenge has started, so the money pot can''t be turned off any more.'); end if;
+  perform 1 from private.players where challenge_id = v_me.challenge_id order by id for update;   -- nobody joins the pot meanwhile
+  update private.challenge set pot_on = false where id = v_me.challenge_id;
+  update private.players set in_pot = false, paid = false where challenge_id = v_me.challenge_id;
+  return private.board(private.whoami(p_token));
+end $$;
+
 -- The organizer can forgive a blocked player, but not themselves.
 create or replace function public.organizer_unblock(p_token text, p_player uuid) returns json
 language plpgsql security definer set search_path = '' as $$
@@ -1112,7 +1129,7 @@ begin
     where n.nspname = 'public' and p.proname in ('join_challenge','create_challenge','sign_in','sign_out','get_board','log_set',
       'undo_set','set_pot','set_rest','organizer_set_day','organizer_reset_pin','organizer_remove_player',
       'organizer_update_player','organizer_hand_over','organizer_new_code','organizer_remove_from_pot',
-      'get_reminders','set_reminders','change_name','change_password','leave_challenge','get_sets','organizer_unblock',
+      'get_reminders','set_reminders','change_name','change_password','leave_challenge','get_sets','organizer_unblock','organizer_close_pot',
       'set_face','get_faces','organizer_remove_face','organizer_set_team',
       'owner_setup','owner_sign_in','owner_sign_out','owner_teams','owner_freeze_team','owner_delete_team')
   loop

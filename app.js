@@ -1247,6 +1247,7 @@ function openAdmin() {
       if (p.pot) notes.push(t(p.paid ? "Pot: paid" : "Pot: not paid yet"));
       return `<li><button data-player="${p.id}">${face(p, 44)}<b>${esc(p.name)}</b><span>${notes.join(" | ")}</span></button></li>`; }).join("")}</ul>
     ${inPot.length ? `<p class="quiet">${t("Paid into the pot: {n} of {all}", { n: inPot.filter(p => p.paid).length, all: inPot.length })}</p>` : ""}
+    ${c.pot_on && c.pot_open ? `<h3>${t("Money pot")}</h3><p class="quiet">${t("You can turn the pot off until the challenge starts. Everyone in it is taken out, and it can't be turned back on.")}</p><button class="link danger" id="potoff">${t("Turn off the money pot")}</button>` : ""}
     <h3>${t("Invite friends")}</h3><p>${t("Share the app link and this code:")}</p><p class="code">${esc(c.invite_code)}</p>
     <button class="solid" id="share">${t("Share invite")}</button>
     <button class="link" id="newcode">${t("Get a new code")}</button>
@@ -1256,6 +1257,9 @@ function openAdmin() {
   $("#share").onclick = shareInvite;
   wireTeams($("#team"));
   onSubmit($("#team"), v => manage("organizer_set_team", { p_team: v.team }, t("Team name saved"), openAdmin));
+  onTap("#potoff", async () => {
+    if (confirm(t("Turn off the money pot for the whole team? This can't be undone. If anyone has paid, give the money back."))) await manage("organizer_close_pot", {}, t("The money pot is off"), openAdmin);
+  });
   onTap("#newcode", async () => {
     if (confirm(t("Get a new code? Invites you've already sent will stop working."))) await manage("organizer_new_code", {}, t("New code ready"), openAdmin);
   });
