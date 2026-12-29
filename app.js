@@ -326,11 +326,13 @@ function landing() {
     <section><h2>${t("100 sounds like a lot? Split it up and stop making excuses.")}</h2>
       <ul class="split">${day.map(([n, when]) => `<li><b>${n}</b><span style="--w:${n * 5}%">${t(when)}</span></li>`).join("")}<li class="sum"><b>100</b><span>${t("Done. No excuses left.")}</span></li></ul></section>
 
-    <section class="muscles"><h2>${t("The muscles you'll build")}</h2>
+    <section class="band white muscles"><h2>${t("The muscles you'll build")}</h2>
       <p class="lead-in">${t("One exercise, half your body. Lime muscles push you up. White ones hold you straight.")}</p>
       ${muscleView("front", t("Front of the body, with the chest, front shoulders, abs, sides and rib muscles highlighted"), [["Shoulders", 20, 40, 118, 92], ["Chest", 760, 40, 560, 130, 1], ["Ribs", 20, 440, 212, 292], ["Core", 760, 440, 505, 400, 1]])}
       ${muscleView("back", t("Back of the body, with the triceps and lower back highlighted"), [["Triceps", 20, 40, 88, 138], ["Lower back", 760, 440, 432, 400, 1]])}
-      <dl class="rules dark">${MUSCLES.map(([a, b, help]) => `<div><dt><i class="dot${help ? " help" : ""}"></i>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>${buttons}</section>
+      <dl class="rules">${MUSCLES.map(([a, b, help]) => `<div><dt><i class="dot${help ? " help" : ""}"></i>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl></section>
+
+    <section class="between">${buttons}</section>
 
     <section class="band white"><h2>${t("What you get out of it")}</h2>
       <dl class="rules">${gains.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>

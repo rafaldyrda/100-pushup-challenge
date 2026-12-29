@@ -241,11 +241,11 @@ a.solid,.outline{text-decoration:none}
 .story{display:grid;gap:14px;margin-top:18px;font-size:19px;line-height:1.45}
 .body{position:relative;margin:14px -20px 0;aspect-ratio:1248/856}
 .body img,.body svg{position:absolute;inset:0;display:block;width:100%;height:100%}
-.body text{fill:#fff;font-size:33px;font-weight:700}
-.body path{stroke:#fff;stroke-width:2.500;fill:none}
+.body text{fill:currentColor;font-size:33px;font-weight:700}
+.body path{stroke:currentColor;stroke-width:2.500;fill:none}
 .body circle{fill:#fff;stroke:#191919;stroke-width:3}
 .dot{display:inline-block;width:14px;height:14px;margin-right:10px;border-radius:50%;background:var(--lime)}
-.dot.help{background:#e4e5e6}
+.dot.help{background:#fff;box-shadow:inset 0 0 0 2px #77797c}
 .split{list-style:none;margin:20px 0 0;padding:0;display:grid;gap:8px}
 .split li{display:grid;grid-template-columns:64px 1fr;align-items:center;gap:12px}
 .split b{font-size:34px;line-height:1;font-weight:800;font-style:italic;text-align:right}
