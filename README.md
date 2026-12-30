@@ -43,7 +43,7 @@ Each challenge covers one calendar month (January 2027 starts on the 2nd) and ha
 ## Inviting
 Every player has an **Invite friends** section on the tracking page. It shares a link that fills in the invite code. Only the organizer can replace the code.
 
-Shared links show a preview picture: `icons/share-en-2.jpg`, or `icons/share-pl-2.jpg` for invites sent in Polish, which go through `pl/index.html`. If the site moves to another address, update the full links in the `og:` lines of both pages. Chat apps keep old previews for a while, so give a changed picture a new file name.
+Shared links show a preview picture: `icons/share-en-3.jpg`, or `icons/share-pl-3.jpg` for invites sent in Polish, which go through `pl/index.html`. If the site moves to another address, update the full links in the `og:` lines of both pages. Chat apps keep old previews for a while, so give a changed picture a new file name.
 
 ## Installing on a phone
 After signing up or signing in from a phone's browser, players are asked to put the app on their Home Screen. Android gets an Install button. iPhones get the steps, because Apple doesn't let websites install themselves. The same option is in the menu behind the player's name until the app is installed.
