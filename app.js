@@ -700,9 +700,10 @@ async function log(reps) {
   const goal = board.challenge.goal, now = me(), passed = n => was < n && now >= n;
   if (passed(goal)) cheer(goal, "You accomplished your daily goal!", 6);
   else if (passed(goal / 2)) cheer(goal / 2, "You're halfway there!", 3);
+  else if (!was) cheer(now, "You completed your first set of the day!", 3);
 }
 
-// Fireworks and a message, for half of the day's push-ups and for all of them. A tap closes it, and so does waiting.
+// Fireworks and a message, for the first set of the day, half of the day's push-ups and all of them. A tap closes it, and so does waiting.
 const cheerBox = document.body.appendChild(Object.assign(document.createElement("div"), { id: "cheer" }));
 cheerBox.setAttribute("role", "status");
 let cheerTimer;

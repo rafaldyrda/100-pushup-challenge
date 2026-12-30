@@ -177,6 +177,7 @@ const POLISH = {
   "Final results are close": "Wyniki już wkrótce",
   "It was a tie, so extra push-ups decided it.": "Był remis, więc zdecydowały dodatkowe pompki.",
   "Congratulations!": "Gratulacje!",
+  "You completed your first set of the day!": "Pierwsza seria dnia zaliczona!",
   "You're halfway there!": "Jesteś w połowie drogi!",
   "You accomplished your daily goal!": "Dzienny cel osiągnięty!",
 
