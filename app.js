@@ -324,7 +324,7 @@ function landing() {
     ${days ? `<p class="countdown"><strong>${days}</strong><span>${t(days === 1 ? "day until the next challenge starts" : "days until the next challenge starts")}<br><b>${esc(start.toLocaleDateString(lang, { day: "numeric", month: "long" }))}</b></span></p>` : ""}
     ${buttons}
 
-    <section class="band white"><h2>${t("You don't need another plan. You need a challenge and accountability so you don't look like a loser in front of your friends.")}</h2>
+    <section class="band white"><h2>${t("You don't need another plan. You need a challenge, and friends who notice when you skip.")}</h2>
       <div class="story"><p>${t("You already know push-ups work. So why aren't you doing them?")}</p>
       <p>${t("Because nobody checks. Day 9 comes. It's cold, you're tired, and nobody will know if you skip. So you skip. Then you quit.")}</p>
       <p>${t("Not this time. Your friends see your bar every single day. Leave it empty at 10 pm and everyone knows who didn't show up.")}</p></div></section>

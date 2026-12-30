@@ -19,7 +19,7 @@ const POLISH = {
   "A friend challenged you. Your code is already filled in, so tap Join my friend's challenge.": "Ktoś ze znajomych rzuca Ci wyzwanie. Kod jest już wpisany, wystarczy dotknąć Dołącz do znajomych.",
   "day until the next challenge starts": "dzień do startu kolejnego wyzwania",
   "days until the next challenge starts": "dni do startu kolejnego wyzwania",
-  "You don't need another plan. You need a challenge and accountability so you don't look like a loser in front of your friends.": "Nie potrzebujesz kolejnego planu. Potrzebujesz wyzwania i kogoś, kto Cię rozliczy, żeby nie wyjść na przegrywa przed znajomymi.",
+  "You don't need another plan. You need a challenge, and friends who notice when you skip.": "Nie potrzebujesz kolejnego planu. Potrzebujesz wyzwania i znajomych, którzy zauważą, gdy odpuścisz.",
   "You already know push-ups work. So why aren't you doing them?": "Wiesz, że pompki działają. To dlaczego ich nie robisz?",
   "Because nobody checks. Day 9 comes. It's cold, you're tired, and nobody will know if you skip. So you skip. Then you quit.": "Bo nikt nie sprawdza. Przychodzi dzień dziewiąty. Zimno, zmęczenie i nikt się nie dowie, że odpuszczasz. Więc odpuszczasz. A potem rezygnujesz.",
   "Not this time. Your friends see your bar every single day. Leave it empty at 10 pm and everyone knows who didn't show up.": "Nie tym razem. Znajomi widzą Twój pasek każdego dnia. Zostaw go pustego o 22:00, a wszyscy będą wiedzieć, kto odpuścił.",
