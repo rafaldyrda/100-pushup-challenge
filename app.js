@@ -696,7 +696,46 @@ async function log(reps) {
   const r = await change("log_set", { p_id: pending.id, p_reps: reps });
   if (r !== "network" && r !== "server" && r !== "stale" && r !== false) pending = null;
   if (r === true) { loggedAt = Date.now(); Athlete.reps(3); }
-  if (r === true && board && was < board.challenge.goal && me() >= board.challenge.goal) toast(t("That's 100. Done for today."));
+  if (r !== true || !board) return;
+  const goal = board.challenge.goal, now = me(), passed = n => was < n && now >= n;
+  if (passed(goal)) cheer(goal, "You accomplished your daily goal!", 6);
+  else if (passed(goal / 2)) cheer(goal / 2, "You're halfway there!", 3);
+}
+
+// Fireworks and a message, for half of the day's push-ups and for all of them. A tap closes it, and so does waiting.
+const cheerBox = document.body.appendChild(Object.assign(document.createElement("div"), { id: "cheer" }));
+cheerBox.setAttribute("role", "status");
+let cheerTimer;
+const endCheer = () => { clearTimeout(cheerTimer); cheerBox.innerHTML = ""; };
+cheerBox.onclick = endCheer;
+function cheer(n, text, rockets) {
+  endCheer();
+  cheerBox.innerHTML = `<canvas aria-hidden="true"></canvas><div><b>${num(n)}</b><h2>${t("Congratulations!")}</h2><p>${t(text)}</p></div>`;
+  cheerTimer = setTimeout(endCheer, 2500 + rockets * 400);
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;   // the message is enough
+  const cv = $("canvas", cheerBox), g = cv.getContext("2d"), w = innerWidth, h = innerHeight, k = Math.min(devicePixelRatio || 1, 2);
+  cv.width = w * k; cv.height = h * k; g.scale(k, k);
+  const colors = ["#d7ff00", "#fff", "#3ea6ff", "#ff5a36"], sparks = [];
+  let sent = 0, start, last;
+  const burst = () => {
+    const x = w * (sent % 2 ? .62 + Math.random() * .25 : .13 + Math.random() * .25), y = h * (.12 + Math.random() * .2), color = colors[sent % colors.length];
+    for (let i = 0; i < 60; i++) { const a = Math.random() * 6.283, v = 60 + Math.random() * 200; sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, color: i % 5 ? color : "#fff" }); }
+  };
+  const frame = now => {
+    if (!cv.isConnected) return;
+    start ??= now; const dt = Math.min(.05, (now - (last ?? now)) / 1000); last = now;
+    while (sent < rockets && now - start >= sent * 420) { burst(); sent++; }
+    g.clearRect(0, 0, w, h); g.lineWidth = 3; g.lineCap = "round";
+    for (let i = sparks.length; i--;) {
+      const s = sparks[i]; s.life -= dt / 1.4;
+      if (s.life <= 0) { sparks.splice(i, 1); continue; }
+      s.vx *= 1 - 1.4 * dt; s.vy = s.vy * (1 - 1.4 * dt) + 130 * dt; s.x += s.vx * dt; s.y += s.vy * dt;
+      g.globalAlpha = s.life; g.strokeStyle = s.color; g.beginPath(); g.moveTo(s.x, s.y); g.lineTo(s.x - s.vx * .05, s.y - s.vy * .05); g.stroke();
+    }
+    g.globalAlpha = 1;
+    if (sent < rockets || sparks.length) requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
 }
 
 // ---------- Reminders ----------

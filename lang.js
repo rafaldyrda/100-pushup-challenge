@@ -176,7 +176,9 @@ const POLISH = {
   "Your days done: {days}. Your extra push-ups: {extra}.": "Twoje zaliczone dni: {days}. Twoje dodatkowe pompki: {extra}.",
   "Final results are close": "Wyniki już wkrótce",
   "It was a tie, so extra push-ups decided it.": "Był remis, więc zdecydowały dodatkowe pompki.",
-  "That's 100. Done for today.": "Jest 100. Na dziś gotowe.",
+  "Congratulations!": "Gratulacje!",
+  "You're halfway there!": "Jesteś w połowie drogi!",
+  "You accomplished your daily goal!": "Dzienny cel osiągnięty!",
 
   "Nothing. The app is free. So money isn't your excuse either.": "Nic. Aplikacja jest darmowa. Pieniądze też nie są więc wymówką.",
   "The {money} pot is a one-time offer": "Pula {money} to jednorazowa propozycja",

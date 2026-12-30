@@ -358,6 +358,14 @@ dialog form{margin-top:14px}
 .danger{color:var(--alert)}
 #toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 40px);background:#fff;color:#191919;padding:12px 16px;font-weight:600;z-index:5;box-shadow:0 6px 20px rgb(0 0 0/.5)}
 #toast:empty{display:none}
+#cheer{position:fixed;inset:0;z-index:30;display:grid;place-items:center;padding:20px;background:#000000eb;color:#fff;text-align:center;cursor:pointer}
+#cheer:empty{display:none}
+#cheer canvas{position:absolute;inset:0;width:100%;height:100%}
+#cheer div{position:relative;max-width:100%;animation:cheer .35s ease-out}
+#cheer b{display:block;font-size:min(42vw,180px);font-weight:800;font-style:italic;line-height:.9;color:var(--lime)}
+#cheer h2{margin:14px 0 6px;font-size:min(9.4vw,40px);line-height:1.1}
+#cheer p{margin:0;font-size:21px;font-weight:600;line-height:1.3}
+@keyframes cheer{from{transform:scale(.6);opacity:0}}
 @media (max-width:350px){.body{margin-left:-14px;margin-right:-14px}.organize{width:calc(100% + 28px);margin:0 -14px;padding:8px 14px;font-size:15px}#app{padding-left:14px;padding-right:14px}.scene,.band{margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}.team.big{margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}header{gap:8px;margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}header p{font-size:17px}.plate{font-size:22px}.plate.sx{font-size:16px}thead th:nth-child(n+3){padding-left:9px}h2{font-size:29px}table{font-size:15px}thead th{font-size:12.500px;white-space:nowrap}th,td{padding-left:4px}th:first-child,td:first-child{width:22px;padding-left:5px}th:last-child,td:last-child{padding-right:5px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .sure{font-size:18px;line-height:1.35}
