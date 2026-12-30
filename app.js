@@ -277,6 +277,13 @@ const muscleSection = () => `<section class="band white muscles" data-lang="${la
   ${muscleView("back", t("Back of the body, with the triceps and lower back highlighted"), [["Triceps", 20, 40, 88, 138], ["Lower back", 760, 440, 432, 400, 1]])}
   <dl class="rules">${MUSCLES.map(([a, b, help]) => `<div><dt><i class="dot${help ? " help" : ""}"></i>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl></section>`;
 
+const BEGIN = [
+  ["You'll feel stronger fast", "Beginners improve the quickest, so every week feels easier than the last."],
+  ["You'll have proof", "First day: 10. Last day: 100. That's hard to argue with."],
+  ["You'll stop waiting for \"someday\"", "Ten push-ups take less than a minute. You can do them before you finish reading this page."],
+  ["You won't do it alone", "Your friends see you show up, even on the days you do 10."]
+];
+
 // The day a month's challenge starts: the 1st, except January 2027, which starts on the 2nd. Same as private.first_day in the database.
 const firstDay = (year, month) => { const d = new Date(year, month, 1); if (d.getFullYear() === 2027 && d.getMonth() === 0) d.setDate(2); return d; };
 // 0 if this month's challenge can still be started today, otherwise 1.
@@ -331,6 +338,14 @@ function landing() {
 
     <section><h2>${t("100 sounds like a lot? Split it up and stop making excuses.")}</h2>
       <ul class="split">${day.map(([n, when]) => `<li><b>${n}</b><span style="--w:${n * 5}%">${t(when)}</span></li>`).join("")}<li class="sum"><b>100</b><span>${t("Done. No excuses left.")}</span></li></ul></section>
+
+    <section class="band lime begin"><h2>${t("Can't do 100? Start with 10.")}</h2>
+      <p class="lead-in">${t("Nobody's asking you to be fit on day one. Do 10 today. Add 3 or 4 each day, split into small sets, and you can be at 100 a day before the month is over.")}</p>
+      <h3>${t("What you get for starting now")}</h3>
+      <dl class="rules">${BEGIN.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${t(b)}</dd></div>`).join("")}</dl>
+      <p class="lead-in"><b>${t("100 a day is the goal, not the entry fee.")}</b> ${t("A day is complete at 100, but every push-up fills your bar, so everyone sees you getting closer.")}</p>
+      <p class="lead-in">${t("A month from now, you'll either be doing 100 a day or still thinking about starting.")}</p>
+      <div class="cta"><a class="solid" href="#join">${t("Start with 10")}</a><p class="quiet">${t("On your knees or against a wall counts too. If something hurts, stop.")}</p></div></section>
 
     ${muscleSection()}
 

@@ -222,6 +222,8 @@ td:nth-child(3){font-weight:800;font-style:italic;font-size:26px;line-height:1}
 .small>h2{margin-top:26px}
 .pitch strong{font-size:27px;line-height:1.12;font-weight:700;display:block}
 .lead-in{margin-top:10px;font-size:18px;color:var(--soft)}
+.begin h3{margin-top:26px}
+.begin .lead-in b{color:#191919}
 .cta{display:grid;gap:12px;margin-top:22px}
 a.solid,.outline{text-decoration:none}
 .outline{display:flex;align-items:center;justify-content:center;min-height:60px;border:3px solid var(--lime);color:#fff;font-size:19px;font-weight:700;text-transform:uppercase;text-align:center}
