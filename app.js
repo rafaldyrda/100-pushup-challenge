@@ -326,7 +326,7 @@ function landing() {
   app.innerHTML = `<div class="gate sales"><div class="scene">${GYM}
       <div class="top"><a class="link" href="#signin">${t("Sign in")}</a>${langSwitch()}</div>${brand()}${Athlete.html}</div>
     <h2 class="headline">${t("Do {total} push-ups in one month.", { total }).replace("push-ups", '<span class="nb">push-ups</span>')} <em>${t("No gym. No gear. No excuses.")}</em></h2>
-    <p class="lead-in">${t("100 a day, in small sets, with your friends watching. Can you do it, or do you just say you can?")}</p>
+    <p class="lead-in">${t("100 a day, in small sets, with your friends watching. Not there yet? Start with 10.")}</p>
     ${invite ? `<p class="banner">${t("A friend challenged you. Your code is already filled in, so tap Join my friend's challenge.")}</p>` : ""}
     ${days ? `<p class="countdown"><strong>${days}</strong><span>${t(days === 1 ? "day until the next challenge starts" : "days until the next challenge starts")}<br><b>${esc(start.toLocaleDateString(lang, { day: "numeric", month: "long" }))}</b></span></p>` : ""}
     ${buttons}

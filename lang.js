@@ -15,7 +15,7 @@ const POLISH = {
   "Free. No app store. Takes about a minute.": "Za darmo. Bez sklepu z aplikacjami. Zajmie Ci to około minuty.",
   "Do {total} push-ups in one month.": "Zrób {total} pompek w miesiąc.",
   "No gym. No gear. No excuses.": "Bez siłowni, bez sprzętu, bez wymówek.",
-  "100 a day, in small sets, with your friends watching. Can you do it, or do you just say you can?": "100 dziennie, w małych seriach, na oczach znajomych. Dasz radę czy tylko tak mówisz?",
+  "100 a day, in small sets, with your friends watching. Not there yet? Start with 10.": "100 dziennie, w małych seriach, na oczach znajomych. Jeszcze nie dasz rady? Zacznij od 10.",
   "A friend challenged you. Your code is already filled in, so tap Join my friend's challenge.": "Ktoś ze znajomych rzuca Ci wyzwanie. Kod jest już wpisany, wystarczy dotknąć Dołącz do znajomych.",
   "day until the next challenge starts": "dzień do startu kolejnego wyzwania",
   "days until the next challenge starts": "dni do startu kolejnego wyzwania",
