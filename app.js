@@ -1047,8 +1047,8 @@ async function openCompare() {
 }
 
 // ---------- Pop-up panels ----------
-function open(title, html) {
-  sheet.innerHTML = `<div class="head"><h2>${esc(title)}</h2><button class="link" id="close">${t("Close")}</button></div>${html}`;
+function open(title, html, top = "") {      // top: shown in place of the plain title
+  sheet.innerHTML = `<div class="head">${top ? "" : `<h2>${esc(title)}</h2>`}<button class="link" id="close">${t("Close")}</button></div>${top}${html}`;
   $("#close").onclick = () => sheet.close();
   if (!sheet.open) sheet.showModal();
 }
@@ -1060,7 +1060,9 @@ let setsFor = null;
 async function openSets(id) {
   const p = board.players.find(x => x.id === id), c = board.challenge, ask = setsFor = {};
   if (!p) return;
-  const frame = body => open(p.name, `<p class="quiet">${t("When each set was logged, in this player's own time zone. Only the first 100 a day show, so extras stay private.")}</p><div id="when" aria-live="polite">${body}</div>`);
+  const stats = [["Place", out(p) ? "–" : p.rank], ["Days done", p.done], ["Streak", p.streak]];
+  const top = `<div class="profile">${face(p, 184)}<h2>${esc(p.name)}${tag(p)}</h2>${p.today >= c.start ? `<dl>${stats.map(([a, b]) => `<div><dt>${t(a)}</dt><dd>${b}</dd></div>`).join("")}</dl>` : ""}</div>`;
+  const frame = body => open(p.name, `<p class="quiet">${t("When each set was logged, in this player's own time zone. Only the first 100 a day show, so extras stay private.")}</p><div id="when" aria-live="polite">${body}</div>`, top);
   frame(`<p class="quiet">${t("Loading…")}</p>`); sheet.scrollTop = 0;
   const still = () => sheet.open && setsFor === ask && $("#when");      // the panel may have been closed or changed meanwhile
   const clock = at => new Date("2000-01-01T" + at).toLocaleTimeString(lang, { hour: "numeric", minute: "2-digit" });

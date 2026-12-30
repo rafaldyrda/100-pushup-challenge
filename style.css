@@ -140,6 +140,16 @@ dialog #send{margin-bottom:14px}
 th button{display:block;width:100%;min-height:44px;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
 h3.when{display:flex;justify-content:space-between;gap:12px;margin-top:22px;padding-bottom:6px;border-bottom:3px solid var(--lime)}
 h3.when svg{width:16px;height:16px;margin-left:6px;color:var(--lime)}
+.profile{margin-bottom:14px;text-align:center}
+.head:has(+.profile){position:relative;z-index:1;justify-content:flex-end;pointer-events:none}
+.head:has(+.profile) .link{pointer-events:auto}
+.profile .face{margin-top:-14px;border:5px solid var(--lime);box-sizing:content-box}
+.profile h2{margin-top:14px;font-size:34px;overflow-wrap:anywhere}
+.profile h2 .left:not(.cheater){background:var(--groove)}
+.profile h2 .left{vertical-align:middle;letter-spacing:0;text-transform:none}
+.profile dl{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:16px 0 0;padding:12px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.profile dt{font-size:14px;line-height:1.2;color:var(--soft)}
+.profile dd{margin:0;font-size:30px;font-weight:800;font-style:italic;line-height:1.1}
 ul.when{list-style:none;margin:0;padding:0}
 ul.when li{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}
 .name{overflow-wrap:anywhere;min-width:0;font-size:18px}

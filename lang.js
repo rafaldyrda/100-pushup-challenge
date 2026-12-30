@@ -158,6 +158,8 @@ const POLISH = {
   "Player": "Gracz",
   "Days": "Dni",
   "Streak": "Z rzędu",
+  "Place": "Miejsce",
+  "Days done": "Zaliczone dni",
   "Missed": "Braki",
   "Most completed days wins, and rest days count. If it's a tie at the end, extra push-ups decide.": "Wygrywa najwięcej zaliczonych dni, razem z dniami odpoczynku. Przy remisie na koniec decydują dodatkowe pompki.",
   "Done, {n} extra": "Gotowe, dodatkowo: {n}",
