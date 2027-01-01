@@ -54,7 +54,7 @@ function accept(b) {
 
 function handle(err) {
   if (err.code === "stale") return;
-  if (err.code === "session") { store.set(null); board = null; dropFaces(); version++; locked = false; if (sheet.open) sheet.close(); history.replaceState(null, "", "#signin"); gate("in", err.message); }
+  if (err.code === "session") { store.set(null); board = null; dropFaces(); version++; locked = false; tab = "today"; if (sheet.open) sheet.close(); history.replaceState(null, "", "#signin"); gate("in", err.message); }
   else toast(err.message || t("Something went wrong. Try again."));
 }
 
@@ -548,6 +548,25 @@ const teamWidth = name => {
   const words = name.split(" ");
   return Math.min(...words.map((_, i) => Math.max(words.slice(0, i + 1).join(" ").length, words.slice(i + 1).join(" ").length)));
 };
+// The bar at the bottom. Every page is drawn each time, and only the chosen one shows.
+const TABS = [
+  ["today", "Today", '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/>'],
+  ["standings", "Standings", '<path d="M7 4h10v5a5 5 0 0 1-10 0zM7 5H3.500c0 4 1.500 5.500 4 5.500M17 5h3.500c0 4-1.500 5.500-4 5.500M12 14v4M8 20h8"/>'],
+  ["body", "Body", '<path d="M3 20.500c-.8-5 .2-10.500 2.700-16.500l3.800-.8 1.800 2.600-1.600 2.200-1.700-.3c-.8 2-1 3.800-.8 5.500 2.300-3.200 6.500-4 9.600-1.600 3 2.300 4 5.500 3.700 8.900z" stroke-linejoin="round"/><path d="M11 16.500c1-1.300 2.500-1.800 4-1.500"/>'],
+  ["more", "More", '<path d="M4 7h16M4 12h16M4 17h16"/>']
+];
+let tab = "today", view = "table", remindersOpen = false;    // view: the standings or the month
+function showTab(name) {
+  tab = name;
+  app.querySelectorAll("[data-page]").forEach(x => x.hidden = x.dataset.page !== tab);
+  app.querySelectorAll("[data-tab]").forEach(b => b.dataset.tab === tab ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
+  scrollTo(0, 0);
+}
+function showView(name) {
+  view = name;
+  app.querySelectorAll("[data-list]").forEach(x => x.hidden = x.dataset.list !== view);
+  app.querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === view));
+}
 function home() {
   const focused = app.contains(document.activeElement) && document.activeElement.id;
   const { challenge: c, players } = board, me = players.find(p => p.id === board.me);
@@ -568,9 +587,13 @@ function home() {
   const order = ranked(), pot = potSection(c, after), pics = photoSection(c);
 
   const body = $(".muscles", app);       // kept, so its pictures don't flash each time the scores refresh
-  // Each section below has a different background from the ones above and below it.
-  app.innerHTML = `
-  <div class="scene">${GYM}<header><p>${before ? t("Starts {day}", { day: niceDay(c.start) }) : after ? t("Challenge finished") : t("Day {n} of {length}", { n, length })}</p>${langSwitch(true)}<button class="link" id="menu">${esc(me.name)}</button></header>${me.organizer && !c.frozen ? `<button class="organize" id="admin"><span>${t("You're the organizer")}</span><b>${t("Manage challenge")}</b></button>` : ""}
+  // Sections next to each other have different backgrounds.
+  const when = before ? t("Starts {day}", { day: niceDay(c.start) }) : after ? t("Challenge finished") : t("Day {n} of {length}", { n, length });
+  const page = (name, html) => `<div data-page="${name}" ${name === tab ? "" : "hidden"}>${name === "today" ? "" : `<div class="strip"><b style="--n:${(c.team || "").length || 9}">${esc(c.team || t(TABS.find(x => x[0] === name)[1]))}</b><span>${when}</span></div>`}${html}</div>`;
+  const row = (id, title, note, extra = "") => `<button id="${id}" ${extra}><b>${title}</b>${note ? `<span>${note}</span>` : ""}</button>`;
+  const going = !after && !c.frozen, remind = going && !me.cheater, on = [reminders?.morning && t("6 a.m."), reminders?.evening && t("8 p.m.")].filter(Boolean);
+  app.innerHTML = page("today", `
+  <div class="scene">${GYM}<header><p>${when}</p>${langSwitch(true)}<button class="link" id="menu">${esc(me.name)}</button></header>
     ${c.team ? `<p class="team big" style="--n:${teamWidth(c.team)}">${esc(c.team)}</p>` : me.organizer && !after && !c.frozen ? `<p class="team"><button class="link" id="nameteam">${t("Name your team")}</button></p>` : ""}
   ${after ? finish(order, me) : `
     <div class="ring${total >= c.goal ? " complete" : resting ? " resting" : ""}"><svg viewBox="0 0 200 200" aria-hidden="true"><circle class="disc" cx="100" cy="100" r="98"/><circle class="hub" cx="100" cy="100" r="73"/>${ring}</svg>
@@ -593,28 +616,36 @@ function home() {
   </div>`}
   <section class="band white"><h2>${t("Today's race")}</h2><p class="quiet">${t("Tap a player to see when they logged each set.")}</p><ol class="race">${race.map(p => `
     <li class="${p.id === me.id ? "me" : ""}"><button class="top" data-sets="${p.id}">${who(p, 40, p.id === me.id ? " " + t("(you)") : "")}<b>${p.t < c.goal && p.rests.includes(p.today) ? `<small>${t("Rest day")}</small> ` : ""}${num(p.t)}${p.t >= c.goal ? check() : ""}</b></button>
-    <div class="bar${p.t < c.goal && p.rests.includes(p.today) ? " resting" : ""}" aria-hidden="true">${bar(p.sets, c.goal)}</div></li>`).join("")}</ol></section>`}
-  <section class="band lime"><h2>${t("{month} standings", { month: monthName(c.start) })}</h2>
+    <div class="bar${p.t < c.goal && p.rests.includes(p.today) ? " resting" : ""}" aria-hidden="true">${bar(p.sets, c.goal)}</div></li>`).join("")}</ol></section>`}`) + page("standings", `
+  <div class="views">${[["table", t("{month} standings", { month: monthName(c.start) })], ["month", t("Month view")]].map(([k, text]) => `<button data-view="${k}" aria-pressed="${k === view}">${text}</button>`).join("")}</div>
+  <div data-list="table" ${view === "table" ? "" : "hidden"}><section class="band lime">
     <table><thead><tr><th><span aria-label="${t("Rank")}"></span></th>${["Player", "Days", "Streak", "Missed"].map(h => `<th>${t(h)}</th>`).join("")}</tr></thead><tbody>${order.map(p => {
       return `<tr class="${p.left && !p.cheater ? "gone " : ""}${p.id === me.id ? "me " : ""}${p.rank === 1 && p.done ? "lead" : ""}"><td>${out(p) ? "" : p.rank}</td><th scope="row"><button data-sets="${p.id}">${who(p, 32, tag(p))}</button></th><td>${p.done}</td><td>${p.streak}</td><td>${p.missed}</td></tr>`; }).join("")}</tbody></table>
-    <p class="quiet" style="margin-top:10px">${t("Most completed days wins, and rest days count. If it's a tie at the end, extra push-ups decide.")}</p></section>
-  <section class="band dark"><h2>${t("The month")}</h2><div class="months">
+    <p class="quiet" style="margin-top:10px">${t("Most completed days wins, and rest days count. If it's a tie at the end, extra push-ups decide.")}</p></section>${pot}</div>
+  <div data-list="month" ${view === "month" ? "" : "hidden"}><section class="band dark"><div class="months">
     <div class="scale" style="--n:${length}" aria-hidden="true">${[1, 8, 15, 22, 29].filter(d => d <= length).map(d => `<span style="grid-column:${d}">${d}</span>`).join("")}</div>
     ${order.filter(p => !p.left).map(p => month(p, c, length)).join("")}</div>
-    <div class="key"><span><span class="squares"><i class="full"></i></span>${t("{goal} done", { goal: c.goal })}</span><span><span class="squares"><i style="--p:50%"></i></span>${t("In progress")}</span><span><span class="squares"><i class="miss" style="--p:40%"></i></span>${lang === "pl" ? t("Missed day") : "Missed"}</span><span><span class="squares"><i class="rested"></i></span>${t("Rest day")}</span></div></section>
-  ${pot}
-  ${pics}
-  ${after || c.frozen ? "" : `<section class="band ${pot && !pics ? "dark" : "lime"} invite"><h2>${t("Invite friends")}</h2><button class="solid" id="invite">${t("Share invite")}</button>
-    <p class="quiet">${t(during ? "Anyone can still join. The days before they join count as missed." : "The more friends, the better the race. Your link fills in the code for them.")} ${t("Each team can have up to {max} people.", { max: TEAM_MAX })}</p></section>
-  ${muscleSection()}
-  ${me.cheater ? "" : remindersBox()}`}
-  <p class="foot"><button class="link" id="rules">${t("Read the rules")}</button></p>${after || c.frozen ? "" : `<p class="foot leave"><button class="link danger" id="leave">${t("Leave the challenge")}</button></p>`}`;
+    <div class="key"><span><span class="squares"><i class="full"></i></span>${t("{goal} done", { goal: c.goal })}</span><span><span class="squares"><i style="--p:50%"></i></span>${t("In progress")}</span><span><span class="squares"><i class="miss" style="--p:40%"></i></span>${lang === "pl" ? t("Missed day") : "Missed"}</span><span><span class="squares"><i class="rested"></i></span>${t("Rest day")}</span></div></section></div>`) + page("body", pics + muscleSection()) + page("more", `
+  <section><h2>${t("More")}</h2><div class="menu">
+    ${going ? row("invite", t("Invite friends"), t(during ? "Anyone can still join. The days before they join count as missed." : "The more friends, the better the race. Your link fills in the code for them.")) : ""}
+    ${remind ? row("reminders", t("Daily reminders"), on.join(", ") || t("Off"), `aria-expanded="${remindersOpen}"`) + (remindersOpen ? remindersBox() : "") : ""}
+    ${row("video", t("How to do a proper push-up"), t("Video"))}
+    ${row("rules", t("Read the rules"))}
+    ${row("account", t("Your account"), t("Name, photo, password and language"))}
+    ${me.organizer && !c.frozen ? row("admin", t("Manage challenge"), t("You're the organizer")) : ""}
+    ${going ? row("leave", t("Leave the challenge"), "", 'class="danger"') : ""}</div></section>`) + `
+  <nav class="tabs"><div>${TABS.map(([k, name, icon]) => `<button data-tab="${k}" ${k === tab ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${t(k === "today" && after ? "Results" : name)}</button>`).join("")}</div></nav>`;
 
   if (body && body.dataset.lang === lang) $(".muscles")?.replaceWith(body);
   if (me.cheater) rememberTeam(c.invite_code);
   Athlete.show(false);
   wireLang(app, home);
+  app.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+  app.querySelectorAll("[data-view]").forEach(b => b.onclick = () => showView(b.dataset.view));
   $("#rules").onclick = openRules;
+  $("#video").onclick = openVideo;
+  $("#account").onclick = openMenu;
+  if ($("#reminders")) $("#reminders").onclick = () => { remindersOpen = !remindersOpen; home(); };
   if ($("#leave")) $("#leave").onclick = openLeave;
   if ($("#invite")) $("#invite").onclick = shareInvite;
   if ($("#howto")) $("#howto").onclick = openVideo;
@@ -644,7 +675,7 @@ function potSection(c, after) {
   const inPot = ranked().filter(p => p.pot);
   if (!inPot.length) return "";
   const sum = money(inPot.length * c.stake);
-  return `<section class="band lime pot"><h2>${t("The money pot")}</h2>
+  return `<section class="band white pot"><h2>${t("The money pot")}</h2>
     <p class="sum" style="--len:${sum.length}">${sum}${after ? "" : ` <small>${t("to win")}</small>`}</p>
     ${potNames ? `<ul id="potlist">${inPot.map(p => `<li>${who(p, 40, tag(p))}</li>`).join("")}</ul>`
       : `<div class="pot-faces" id="potlist" role="img" aria-label="${esc(inPot.map(p => p.name).join(", "))}">${inPot.map(p => face(p, 60)).join("")}</div>`}
@@ -762,9 +793,9 @@ async function loadReminders() {
 function remindersBox() {
   const on = reminders && (reminders.morning || reminders.evening), off = reminding ? "disabled" : "";
   const pick = (kind, title, note) => `<label class="pot-choice"><input type="checkbox" data-remind="${kind}" ${reminders[kind] ? "checked" : ""} ${off}><span><b>${title}</b><small>${note}</small></span></label>`;
-  return `<section class="band dark reminders"><h2>${t(on ? "Reminders on this phone" : "Daily reminders")}</h2>${on
+  return `<div class="reminders">${on
     ? `${pick("morning", t("6 a.m."), t("Every morning of the challenge."))}${pick("evening", t("8 p.m."), t("Only if you haven't finished your 100."))}`
-    : `<button class="outline" id="remind" ${off}>${t("Turn on reminders")}</button><p class="quiet">${t("A notification at 6 a.m., and another at 8 p.m. if you haven't finished your 100.")}</p>`}</section>`;
+    : `<button class="outline" id="remind" ${off}>${t("Turn on reminders")}</button><p class="quiet">${t("A notification at 6 a.m., and another at 8 p.m. if you haven't finished your 100.")}</p>`}</div>`;
 }
 
 async function setReminders(morning, evening) {
@@ -906,7 +937,7 @@ function askReminders(signedIn) {
   try { if (!signedIn && localStorage.getItem(ASKED)) return; localStorage.setItem(ASKED, "1"); } catch { if (!signedIn) return; }
   open(t("Want a daily reminder?"), `<p>${t("We can send a notification to this phone at 6 a.m., and another at 8 p.m. if you haven't finished your 100.")}</p>
     <div class="ask"><button class="solid" id="yes">${t("Yes, remind me")}</button><button class="outline" id="later">${t("Not now")}</button></div>
-    <p class="quiet">${t("You can change this any time on the tracking page.")}</p>`);
+    <p class="quiet">${t("You can change this any time under More.")}</p>`);
   $("#yes").onclick = () => { sheet.close(); setReminders(true, true); };
   $("#later").onclick = () => sheet.close();
 }
@@ -920,7 +951,7 @@ function remindersHelp(blocked) {
   open(t("Turn on reminders"), blocked
     ? `<p>${t("Notifications are blocked for this app. Allow them in your phone's settings, then come back and try again.")}</p>`
     : ios && !navigator.standalone
-      ? `<p>${t("On iPhone, reminders only work when the app is on your Home Screen.")}</p>${steps(["In Safari, tap Share, then Add to Home Screen.", "Open the app from its new icon and sign in.", "Tap Turn on reminders, then Allow."])}<p class="quiet">${t("You need iOS 16.4 or later.")}</p>`
+      ? `<p>${t("On iPhone, reminders only work when the app is on your Home Screen.")}</p>${steps(["In Safari, tap Share, then Add to Home Screen.", "Open the app from its new icon and sign in.", "Tap More, then Daily reminders. Turn them on and tap Allow."])}<p class="quiet">${t("You need iOS 16.4 or later.")}</p>`
       : ios ? `<p>${t("You need iOS 16.4 or later.")}</p>`
         : `<p>${t("This browser can't show reminders. Open the app in Chrome and turn them on there.")}</p>`);
 }
@@ -971,7 +1002,7 @@ function photoSection(c) {
     : !end ? ["Your before photos are saved. Come back on {day} for the after photos.", "See my photos"]
       : !hasAll("after") ? ["You made it to the end. Time to see the difference.", "Add my after photos"]
         : ["Your before and after photos are ready.", "See the difference"];
-  return `<section class="band white photo-box"><h2>${t("Before and after")}</h2><p>${t(text, { day: niceDay(c.end) })}</p>
+  return `<section class="band lime photo-box"><h2>${t("Before and after")}</h2><p>${t(text, { day: niceDay(c.end) })}</p>
     <button class="outline" id="photos">${t(button)}</button><p class="quiet">${t("Only you can see your photos.")}</p></section>`;
 }
 
@@ -988,7 +1019,7 @@ function askPhotos() {
   try { if (localStorage.getItem(key)) return; localStorage.setItem(key, "1"); } catch { return; }
   open(t(end ? "Time for your after photos" : "Want to see the difference yourself?"), `<p>${t(end ? "Take the same photos again, front, side and back, and put them next to your first ones." : "Take three photos now, front, side and back, and three more at the end of the challenge. Then see what a month of push-ups did.")}</p>
     ${privacy()}<div class="ask"><button class="solid" id="yes">${t("Yes, add my photos")}</button><button class="outline" id="later">${t("Not now")}</button></div>
-    <p class="quiet">${t("You can also do this later on the tracking page.")}</p>`);
+    <p class="quiet">${t("You can also do this later under Body.")}</p>`);
   $("#yes").onclick = openPhotos;
   $("#later").onclick = () => sheet.close();
 }
@@ -1181,6 +1212,7 @@ function openPotRules() {
 
 // Clears this player from the phone and goes back to the front page.
 function forget() {
+  tab = "today"; view = "table"; remindersOpen = false;
   store.set(null); board = null; reminders = null; photos = photosFor = null; dropFaces(); version++; shown = 0; sheet.close(); landing(); scrollTo(0, 0);
 }
 
