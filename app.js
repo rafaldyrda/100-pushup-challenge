@@ -1414,6 +1414,27 @@ function openPlayer(id) {
   });
 }
 
+// ---------- Updates ----------
+// Coming back to the app loads the newest version, unless the player is in the middle of something.
+// index.html names the version in app.js?v=, and the same number is in this script's own address.
+const running = Number(new URL(document.currentScript.src).searchParams.get("v"));
+let touched = false, tried = 0;     // tried: a version that was already loaded once, so a slow connection can't cause a loop
+try { tried = Number(sessionStorage.getItem("pushups.update")); } catch {}
+addEventListener("pointerdown", () => touched = true, true);
+addEventListener("keydown", () => touched = true, true);
+const occupied = () => touched || busy || pending || sheet.open || welcoming || asking || reminding || cheerBox.innerHTML || $("form", app);
+async function update() {
+  touched = false;
+  if (!running || occupied()) return;
+  try {
+    const page = await (await fetch("index.html", { cache: "no-store" })).text(), newest = Number(page.match(/app\.js\?v=(\d+)/)?.[1]);
+    if (!(newest > running) || newest === tried || occupied() || document.hidden) return;
+    sessionStorage.setItem("pushups.update", newest);     // if this phone can't remember it, it doesn't update by itself
+    location.reload();
+  } catch {}
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) update(); });
+
 // ---------- Start ----------
 $(".loading").textContent = t("Loading…");
 if (!cfg.supabaseUrl || !cfg.supabaseKey) {
