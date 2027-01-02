@@ -403,11 +403,20 @@ body:has(#news button) .wall{padding-bottom:calc(150px + env(safe-area-inset-bot
 .likes button:disabled{opacity:1}
 .likes [aria-pressed=true]{border-color:#191919;background:var(--lime)}
 .likes .fresh::after{content:"";position:absolute;top:-4px;right:-2px;width:13px;height:13px;border-radius:50%;background:var(--miss);border:2px solid #fff}
-.say{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}
-.say textarea{width:100%;min-height:52px;max-height:40vh;padding:12px 13px;border:2px solid #767676;border-radius:0;background:#f3f3f3;color:#191919;font:inherit;font-size:17px;line-height:1.35;resize:none}
+/* Writing: a soft pill that opens up when tapped */
+.say{display:flex;align-items:flex-start;gap:10px}
+.say .box{flex:1;min-width:0;border:2px solid #efefef;border-radius:24px;background:#efefef}
+.say .box:focus-within,.say.full .box{border-color:#191919;background:#fff}
+.say textarea{display:block;width:100%;height:44px;min-height:44px;max-height:38vh;padding:10px 16px;border:0;background:none;color:#191919;font:inherit;font-size:17px;line-height:24px;resize:none;outline:0}
 .say textarea::placeholder{color:#555;opacity:1;white-space:nowrap}
-.say button{min-height:52px;padding:0 17px;border:0;background:#191919;color:var(--lime);font-size:16px;font-weight:700;text-transform:uppercase}
-.say button:disabled{opacity:.5}
+.send{display:none;justify-content:space-between;align-items:center;gap:10px;padding:0 7px 7px 16px;font-size:14px;color:#555}
+.say .box:focus-within .send,.say.full .send{display:flex}
+.send .low{color:#b3261e;font-weight:700}
+.send button{min-height:40px;padding:0 20px;border:0;border-radius:99px;background:var(--lime);color:#191919;font-size:16px;font-weight:700}
+.say:not(.full) .send button,.send button:disabled{background:#e4e4e4;color:#767676}
+.say.big .box:focus-within textarea{min-height:76px}
+.say.reply .send button{display:grid;place-items:center;width:40px;padding:0}
+.send svg{width:20px;height:20px;fill:currentColor}
 #wallsaid{min-height:120px;padding:6px 0 18px}
 #wallsaid>.quiet,#walllist>.quiet{padding:22px 0;text-align:center}
 #wallsaid~.say{position:sticky;bottom:calc(65px + env(safe-area-inset-bottom));margin:0 -20px;padding:10px 20px;background:#fff;border-top:1px solid var(--line)}
@@ -417,7 +426,7 @@ body:has(#news button) #wallsaid~.say{bottom:calc(128px + env(safe-area-inset-bo
 #wallmore{width:100%;margin-top:20px;background:none;cursor:pointer}
 .said{display:flex;align-items:flex-end;gap:10px;margin-top:12px}
 .said .face{flex:none}
-.said>div{max-width:78%;min-width:0;padding:9px 13px;background:#efefef}
+.said>div{max-width:78%;min-width:0;padding:9px 15px;border-radius:18px;background:#efefef}
 .said b{display:block;font-size:14px;font-weight:700;overflow-wrap:anywhere}
 .said .link{margin-left:10px}
 .said.mine{justify-content:flex-end}

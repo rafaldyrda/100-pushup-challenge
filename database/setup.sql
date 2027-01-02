@@ -1262,7 +1262,7 @@ begin
   select btrim(regexp_replace(string_agg(private.tidy(l.line), E'\n' order by l.n), E'\n{3,}', E'\n\n', 'g'), E'\n ') into v_text
   from regexp_split_to_table(left(p_text, 2000), E'\r?\n') with ordinality l(line, n);
   if coalesce(v_text, '') = '' then return private.err('text', 'Write something first.'); end if;
-  if length(v_text) > 300 then return private.err('text', 'That''s too long. Keep it under 300 characters.'); end if;
+  if length(v_text) > 600 then return private.err('text', 'That''s too long. Keep it under 600 characters.'); end if;
   if p_id is null then return private.err('text', 'Write something first.'); end if;
   if p_item is not null and not exists (select 1 from private.wall_items(v_me.challenge_id) where item = p_item) then
     return private.err('gone', 'That post is no longer there.'); end if;

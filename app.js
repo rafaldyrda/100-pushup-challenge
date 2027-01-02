@@ -800,7 +800,9 @@ function wallItem(x, alone) {
   return `<article data-item="${esc(x.id)}"><div class="by">${wallFace(x, 44)}<div><b>${esc(x.name)}</b><small>${wallTime(x.at)}</small></div>${x.kind === "post" && mayDelete(x) ? `<button class="link" data-delete="${esc(x.id.slice(2))}">${t("Delete")}</button>` : ""}</div>${says}
     <div class="likes">${LIKES.map(([k, icon, name]) => `<button data-like="${k}" aria-pressed="${x.mine.includes(k)}" aria-label="${t(name)}${x.likes[k] ? ": " + x.likes[k] : ""}" ${canWrite() ? "" : "disabled"}>${icon}${x.likes[k] ? `<span>${x.likes[k]}</span>` : ""}</button>`).join("")}${alone ? "" : `<button data-open aria-label="${t("Comments")}: ${x.comments}" class="${x.fresh ? "fresh" : ""}">💬${x.comments ? `<span>${x.comments}</span>` : ""}</button>`}</div></article>`;
 }
-const wallBox = (key, hint, button) => canWrite() ? `<div class="say"><textarea rows="1" maxlength="300" data-draft="${key}" placeholder="${t(hint)}" aria-label="${t(hint)}">${esc(wall[key])}</textarea><button data-send="${key}">${t(button)}</button></div>` : "";
+const WALL_MAX = 600;      // the database has the same limit
+const wallBox = (key, hint, button) => canWrite() ? `<div class="say ${key === "text" ? "big" : "reply"}">${face(board.players.find(p => p.id === board.me), key === "text" ? 44 : 36)}<div class="box"><textarea rows="1" maxlength="${WALL_MAX}" data-draft="${key}" placeholder="${t(hint)}" aria-label="${t(hint)}" aria-describedby="left-${key}">${esc(wall[key])}</textarea>
+    <div class="send"><span id="left-${key}"></span><button data-send="${key}" aria-label="${t(button)}">${key === "text" ? t(button) : `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.500 21 3l-5.500 18-4-7.500z"/></svg>`}</button></div></div></div>` : "";
 
 // The frame holds what people type, so it's only drawn when the page changes. The lists inside are drawn on every update.
 function drawWall() {
@@ -809,9 +811,14 @@ function drawWall() {
     : `${wallBox("text", "Write something to your team…", "Post")}<div id="walllist"></div>`;
   if ($("#wallback")) $("#wallback").onclick = () => { const back = wall.back; wall.post = wall.comments = null; drawWall(); scrollTo(0, back); loadWall(); };
   box.querySelectorAll("textarea").forEach(a => {
-    const fit = () => { a.style.height = "auto"; a.style.height = a.scrollHeight + 4 + "px"; };
+    const fit = () => {
+      const left = WALL_MAX - a.value.length, note = $("span", a.nextElementSibling);
+      a.style.height = ""; if (a.value) a.style.height = a.scrollHeight + "px";
+      note.textContent = t("{n} left", { n: left }); note.classList.toggle("low", left <= 50);
+      a.closest(".say").classList.toggle("full", !!a.value.trim());
+    };
     a.oninput = () => { wall[a.dataset.draft] = a.value; fit(); };
-    if (a.value) fit();
+    fit();
     a.onblur = () => setTimeout(() => { if (wall.held && !writing()) { wall.held = false; if (board && !busy) home(); } }, 400);
   });
   box.querySelectorAll("[data-send]").forEach(b => { b.onpointerdown = b.onmousedown = e => e.preventDefault(); b.onclick = () => sendWall(b.dataset.send); });   // keeps the keyboard up
@@ -885,7 +892,7 @@ async function sendWall(key) {
     if (mine !== wall) return;
     wall.retry = null; wall.edits++; wall[key] = "";
     if (item !== (wall.post?.id ?? null)) return loadWall();
-    const a = $(`[data-draft=${key}]`); if (a) { a.value = ""; a.style.height = ""; a.blur(); }
+    const a = $(`[data-draft=${key}]`); if (a) { a.value = ""; a.oninput(); a.blur(); }
     takeWall(r);
     if (item) $("#wallsaid").lastElementChild?.scrollIntoView({ block: "center" });
   } catch (e) { if (mine === wall) handle(e); }
