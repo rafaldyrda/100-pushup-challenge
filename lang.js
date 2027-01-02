@@ -169,6 +169,7 @@ const POLISH = {
   "Strong": "Siła",
   "Funny": "Śmieszne",
   "{n} left": "Zostało: {n}",
+  "Options": "Opcje",
   "Edit": "Edytuj",
   "Save": "Zapisz",
   "edited": "edytowano",

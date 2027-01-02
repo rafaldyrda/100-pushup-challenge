@@ -55,7 +55,7 @@ function accept(b) {
 
 function handle(err) {
   if (err.code === "stale") return;
-  if (err.code === "session") { store.set(null); board = null; dropFaces(); version++; locked = false; tab = "today"; wall = newWall(); if (sheet.open) sheet.close(); history.replaceState(null, "", "#signin"); gate("in", err.message); }
+  if (err.code === "session") { store.set(null); board = null; dropFaces(); version++; locked = false; tab = "today"; closeMenu(); wall = newWall(); if (sheet.open) sheet.close(); history.replaceState(null, "", "#signin"); gate("in", err.message); }
   else toast(err.message || t("Something went wrong. Try again."));
 }
 
@@ -559,6 +559,7 @@ const TABS = [
 ];
 let tab = "today", view = "table", remindersOpen = false;    // view: the standings or the month
 function showTab(name) {
+  closeMenu();
   tab = name;
   app.querySelectorAll("[data-page]").forEach(x => x.hidden = x.dataset.page !== tab);
   app.querySelectorAll("[data-tab]").forEach(b => b.dataset.tab === tab ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
@@ -777,7 +778,7 @@ function cheer(n, text, rockets) {
 
 // ---------- The Wall ----------
 // Results post themselves (the database works them out); people react, comment and write their own.
-const newWall = () => ({ items: null, more: false, post: null, comments: null, text: "", reply: "", edit: "", editing: null, at: 0, unread: 0, edits: 0, held: false, sending: false, failed: false, back: 0, retry: null });
+const newWall = () => ({ items: null, more: false, post: null, comments: null, text: "", reply: "", edit: "", editing: null, menu: null, at: 0, unread: 0, edits: 0, held: false, sending: false, failed: false, back: 0, retry: null });
 let wall = newWall();
 const LIKES = [["clap", "👏", "Clap"], ["fire", "🔥", "Fire"], ["strong", "💪", "Strong"], ["laugh", "😂", "Funny"]];
 const writing = () => document.activeElement?.matches("#thewall textarea");
@@ -793,13 +794,14 @@ const wallTime = at => {
 };
 const wallFace = (x, size) => face(board.players.find(p => p.id === x.player) || { id: x.player, name: x.name }, size);
 const mayEdit = x => canWrite() && x.player === board.me;
-const wallLinks = (x, id) => `${mayEdit(x) ? `<button class="link" data-edit="${esc(id)}">${t("Edit")}</button>` : ""}${mayDelete(x) ? `<button class="link" data-delete="${esc(id)}">${t("Delete")}</button>` : ""}`;
+// Three dots, for whoever may change or delete this message
+const wallDots = (x, id) => mayDelete(x) ? `<button class="dots" data-menu="${esc(id)}" data-own="${mayEdit(x) ? 1 : ""}" aria-haspopup="menu" aria-expanded="${wall.menu === id}" aria-label="${t("Options")}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>` : "";
 const mayDelete = x => canWrite() && (x.player === board.me || board.players.find(p => p.id === board.me).organizer);
 function wallItem(x, alone) {
   const done = t("{goal} done", { goal: board.challenge.goal });
   const id = x.id.slice(2), says = x.kind === "post" && wall.editing === id ? wallBox("edit", "Edit your message", "Save") : x.kind === "post" ? `<p class="text">${esc(x.text)}</p>`
     : `<div class="news${x.kind === "rest" ? " rested" : ""}">${[x.kind === "rest" ? t("Taking a rest day") : done, x.first && t("First one of the day!"), x.streak && t("{n} days in a row", { n: x.streak })].filter(Boolean).map((a, i) => i ? `<small>${a}</small>` : a).join("")}</div>`;
-  return `<article data-item="${esc(x.id)}"><div class="by">${wallFace(x, 44)}<div><b>${esc(x.name)}</b><small>${wallTime(x.at)}${x.edited ? ` (${t("edited")})` : ""}</small></div>${x.kind === "post" && wall.editing !== id ? wallLinks(x, id) : ""}</div>${says}
+  return `<article data-item="${esc(x.id)}"><div class="by">${wallFace(x, 44)}<div><b>${esc(x.name)}</b><small>${wallTime(x.at)}${x.edited ? ` (${t("edited")})` : ""}</small></div>${x.kind === "post" && wall.editing !== id ? wallDots(x, id) : ""}</div>${says}
     <div class="likes">${LIKES.map(([k, icon, name]) => `<button data-like="${k}" aria-pressed="${x.mine.includes(k)}" aria-label="${t(name)}${x.likes[k] ? ": " + x.likes[k] : ""}" ${canWrite() ? "" : "disabled"}>${icon}${x.likes[k] ? `<span>${x.likes[k]}</span>` : ""}</button>`).join("")}</div>${alone ? "" : `${x.comments ? `<button class="link talk" data-open>${x.comments === 1 ? t("1 comment") : t("{n} comments", { n: x.comments })}${x.fresh ? `<i aria-label="${t("New")}"></i>` : ""}</button>` : ""}${canWrite() ? `<div class="reply-to">${face(board.players.find(p => p.id === board.me), 34)}<button data-open="write">${t("Write a comment…")}</button></div>` : ""}`}</article>`;
 }
 const WALL_MAX = 600;      // the database has the same limit
@@ -823,6 +825,7 @@ function wireBoxes(root) {
 
 // The frame holds what people type, so it's only drawn when the page changes. The lists inside are drawn on every update.
 function drawWall() {
+  closeMenu();
   const box = $("#thewall"); if (!box) return;
   box.innerHTML = wall.post ? `<button class="link" id="wallback">${t("Back to the wall")}</button><div id="wallpost"></div><div id="wallsaid"></div>${wallBox("reply", "Write a comment…", "Send")}`
     : `${wallBox("text", "Write something to your team…", "Post")}<div id="walllist"></div>`;
@@ -835,7 +838,7 @@ function fillWall() {
     if (!$("#wallpost")) return;
     $("#wallpost").innerHTML = wallItem(wall.post, true);
     $("#wallsaid").innerHTML = !wall.comments ? `<p class="quiet">${t("Loading…")}</p>` : !wall.comments.length ? `<p class="quiet">${t("No comments yet.")}</p>`
-      : wall.comments.map(x => wall.editing === x.id ? `<div class="said editing">${wallBox("edit", "Edit your message", "Save")}</div>` : `<div class="said${x.player === board.me ? " mine" : ""}">${x.player === board.me ? "" : wallFace(x, 36)}<div>${x.player === board.me ? "" : `<b>${esc(x.name)}</b>`}<p>${esc(x.text)}</p><small>${wallTime(x.at)}${x.edited ? ` (${t("edited")})` : ""} ${wallLinks(x, x.id)}</small></div></div>`).join("");
+      : wall.comments.map(x => wall.editing === x.id ? `<div class="said editing">${wallBox("edit", "Edit your message", "Save")}</div>` : `<div class="said${x.player === board.me ? " mine" : ""}">${x.player === board.me ? "" : wallFace(x, 36)}<div>${x.player === board.me ? "" : `<b>${esc(x.name)}</b>`}<p>${esc(x.text)}</p><small>${wallTime(x.at)}${x.edited ? ` (${t("edited")})` : ""}</small></div>${wallDots(x, x.id)}</div>`).join("");
   } else {
     if (!$("#walllist")) return;
     $("#walllist").innerHTML = !wall.items ? `<p class="quiet">${wall.failed ? `${t("Can't reach the scoreboard. Check your connection and try again.")} <button class="link" id="wallagain">${t("Try again")}</button>` : t("Loading…")}</p>`
@@ -855,13 +858,8 @@ function fillWall() {
     });
   });
   for (const id of ["#wallpost", "#wallsaid", "#walllist"]) if ($(id)) wireBoxes($(id));
-  $("#thewall").querySelectorAll("[data-edit]").forEach(b => b.onclick = () => {
-    const id = b.dataset.edit, x = wall.comments?.find(c => c.id === id) || (wall.post?.id === "p:" + id ? wall.post : wall.items.find(i => i.id === "p:" + id));
-    wall.editing = id; wall.edit = x.text; fillWall();
-    const a = $("[data-draft=edit]"); a.focus(); a.setSelectionRange(a.value.length, a.value.length);
-  });
+  $("#thewall").querySelectorAll("[data-menu]").forEach(b => b.onclick = () => wall.menu === b.dataset.menu ? closeMenu() : openWallMenu(b));
   if ($("[data-cancel]")) $("[data-cancel]").onclick = stopEdit;
-  $("#thewall").querySelectorAll("[data-delete]").forEach(b => b.onclick = () => unpost(b.dataset.delete));
 }
 // Takes in an answer from the database. Posts further down that were already loaded stay.
 function takeWall(r, older) {
@@ -916,6 +914,35 @@ async function sendWall(key) {
     if (item) $("#wallsaid").lastElementChild?.scrollIntoView({ block: "center" });
   } catch (e) { if (mine === wall) handle(e); }
   finally { mine.sending = false; if (button) button.disabled = false; }
+}
+function openWallMenu(b) {
+  closeMenu();
+  const id = b.dataset.menu, box = document.body.appendChild(document.createElement("div"));
+  box.className = "pop"; box.setAttribute("role", "menu");
+  box.innerHTML = `${b.dataset.own ? `<button role="menuitem" data-edit><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.500L16.500 4 20 7.500 8.500 19z"/></svg>${t("Edit")}</button>` : ""}<button role="menuitem" data-delete><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 6.500h15M9.500 6V4h5v2M6.500 6.500l1 13.500h9l1-13.500M10.500 10.500v6M13.500 10.500v6"/></svg>${t("Delete")}</button>`;
+  const at = b.getBoundingClientRect(), up = at.bottom + box.offsetHeight + 80 > innerHeight;      // opens upwards near the tabs
+  box.style.top = scrollY + (up ? at.top - box.offsetHeight - 5 : at.bottom + 5) + "px";
+  box.style.left = Math.min(Math.max(12, at.left > innerWidth / 2 ? at.right - box.offsetWidth : at.left), innerWidth - box.offsetWidth - 12) + "px";
+  wall.menu = id; b.setAttribute("aria-expanded", "true");
+  if ($("[data-edit]", box)) $("[data-edit]", box).onclick = () => { closeMenu(); startEdit(id); };
+  $("[data-delete]", box).onclick = () => { closeMenu(); unpost(id); };
+  $("button", box).focus({ preventScroll: true });
+}
+function closeMenu(back) {
+  const b = wall.menu && $(`[data-menu="${wall.menu}"]`);
+  $(".pop")?.remove(); wall.menu = null;
+  if (b) { b.setAttribute("aria-expanded", "false"); if (back) b.focus({ preventScroll: true }); }
+}
+document.addEventListener("click", e => {       // a tap elsewhere only closes the menu, it doesn't press what's underneath
+  if (!wall.menu || e.target.closest(".pop, .tabs, [data-menu]")) return;
+  e.preventDefault(); e.stopPropagation(); closeMenu();
+}, true);
+document.addEventListener("keydown", e => { if (wall.menu && e.key === "Escape") closeMenu(true); });
+function startEdit(id) {
+  const x = wall.comments?.find(c => c.id === id) || (wall.post?.id === "p:" + id ? wall.post : wall.items?.find(i => i.id === "p:" + id));
+  if (!x) return loadWall();
+  wall.editing = id; wall.edit = x.text; fillWall();
+  const a = $("[data-draft=edit]"); a.focus(); a.setSelectionRange(a.value.length, a.value.length);
 }
 function stopEdit() { wall.editing = null; wall.edit = ""; fillWall(); loadWall(); }
 async function saveEdit() {
@@ -1385,7 +1412,7 @@ function openPotRules() {
 
 // Clears this player from the phone and goes back to the front page.
 function forget() {
-  tab = "today"; view = "table"; remindersOpen = false; wall = newWall();
+  tab = "today"; view = "table"; remindersOpen = false; closeMenu(); wall = newWall();
   store.set(null); board = null; reminders = null; photos = photosFor = null; dropFaces(); version++; shown = 0; sheet.close(); landing(); scrollTo(0, 0);
 }
 

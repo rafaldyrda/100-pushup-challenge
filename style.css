@@ -392,8 +392,6 @@ body:has(#news button) .wall{padding-bottom:calc(150px + env(safe-area-inset-bot
 .by>div{flex:1;min-width:0}
 .by b{display:block;font-size:18px;line-height:1.25;font-weight:700;overflow-wrap:anywhere}
 .by small,.said small{font-size:14px;color:var(--soft)}
-.by .link,.said .link{min-height:0;padding:6px 0;font-size:14px;color:var(--soft);text-decoration-thickness:1px;text-decoration-color:currentColor;text-underline-offset:3px}
-.by .link{align-self:flex-start;padding:4px 0 10px 8px}
 .wall .text,.said p{white-space:pre-line;overflow-wrap:anywhere}
 .wall .text{margin-top:9px;font-size:18px;line-height:1.4}
 .news{margin-top:10px;padding:11px 14px;background:var(--lime);color:#191919;font-size:20px;font-weight:800;font-style:italic;text-transform:uppercase;line-height:1.2}
@@ -438,11 +436,21 @@ body:has(#news button) #wallsaid~.say{bottom:calc(128px + env(safe-area-inset-bo
 .said .face{flex:none}
 .said>div{max-width:78%;min-width:0;padding:9px 15px;border-radius:18px;background:#fff}
 .said b{display:block;font-size:14px;font-weight:700;overflow-wrap:anywhere}
-.said .link{margin-left:10px}
-.by .link+.link{padding-left:4px}
 .said.editing{display:block}
 .said.editing>.say{max-width:none;margin:0;padding:0;background:none}
 .said.editing .box{max-width:none}
+.dots{flex:none;align-self:flex-start;display:grid;place-items:center;width:42px;height:42px;margin:-6px -10px 0 0;padding:0;border:0;border-radius:50%;background:none;color:#555}
+.dots svg{width:22px;height:22px;fill:currentColor}
+.dots[aria-expanded=true]{background:#e6e6e6;color:#191919}
+.said .dots{align-self:center;margin:0 -6px}
+.said .dots[aria-expanded=true]{background:#d0d0d0}
+.said.mine .dots{order:-1}
+.pop{position:absolute;z-index:20;width:176px;padding:6px;border-radius:16px;background:#fff;color:#191919;color-scheme:light;box-shadow:0 8px 28px rgb(0 0 0/.28),0 0 0 1px rgb(0 0 0/.06);animation:pop .12s ease-out}
+.pop button{display:flex;align-items:center;gap:13px;width:100%;min-height:48px;padding:0 13px;border:0;border-radius:11px;background:none;font-size:17px;font-weight:600;text-align:left}
+.pop button:hover,.pop button:active{background:#f0f0f0}
+.pop [data-delete]{color:#b3261e}
+.pop svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+@keyframes pop{from{opacity:0;transform:scale(.94)}}
 .said.mine{justify-content:flex-end}
 .said.mine>div{background:var(--lime);--soft:#3b4600}
 /* While typing, the keyboard needs the room more than the tabs do */
