@@ -198,7 +198,7 @@ const LANGS = [["en", "English"], ["pl", "Polski"]];
 const langSwitch = short => `<details class="langs"><summary aria-label="${t("Language")}: ${LANGS.find(x => x[0] === lang)[1]}">${FLAGS[lang]}<span>${short ? lang.toUpperCase() : LANGS.find(x => x[0] === lang)[1]}</span></summary>
   <div>${LANGS.map(([code, name]) => `<button type="button" lang="${code}" data-lang="${code}" aria-pressed="${lang === code}">${FLAGS[code]}<span>${name}</span></button>`).join("")}</div></details>`;
 function wireLang(root, redraw) {
-  root.querySelectorAll("[data-lang]").forEach(b => b.onclick = () => { setLang(b.dataset.lang); redraw(); if (board) loadReminders(); });
+  root.querySelectorAll("[data-lang]").forEach(b => b.onclick = () => { setLang(b.dataset.lang); redraw(); if (news.innerHTML) news.innerHTML = newsText(); if (board) loadReminders(); });
 }
 const closeLangs = keep => document.querySelectorAll(".langs[open]").forEach(d => { if (d !== keep) d.open = false; });
 document.addEventListener("click", e => closeLangs(e.target.closest?.(".langs")));
@@ -1415,25 +1415,29 @@ function openPlayer(id) {
 }
 
 // ---------- Updates ----------
-// Coming back to the app loads the newest version, unless the player is in the middle of something.
+// Shows a bar when a newer version is out. Nothing reloads until the player taps it.
 // index.html names the version in app.js?v=, and the same number is in this script's own address.
 const running = Number(new URL(document.currentScript.src).searchParams.get("v"));
-let touched = false, tried = 0;     // tried: a version that was already loaded once, so a slow connection can't cause a loop
-try { tried = Number(sessionStorage.getItem("pushups.update")); } catch {}
-addEventListener("pointerdown", () => touched = true, true);
-addEventListener("keydown", () => touched = true, true);
-const occupied = () => touched || busy || pending || sheet.open || welcoming || asking || reminding || cheerBox.innerHTML || $("form", app);
-async function update() {
-  touched = false;
-  if (!running || occupied()) return;
+const news = document.body.appendChild(Object.assign(document.createElement("div"), { id: "news" }));
+news.setAttribute("role", "status");
+let checked = Date.now(), updating = false;
+const newsText = () => `<button><b>${t("A new version is available.")}</b> <span>${t(updating ? "Updating…" : "Click here to update.")}</span></button>`;
+async function checkVersion() {
+  checked = Date.now();
+  if (!running || updating) return;
   try {
-    const page = await (await fetch("index.html", { cache: "no-store" })).text(), newest = Number(page.match(/app\.js\?v=(\d+)/)?.[1]);
-    if (!(newest > running) || newest === tried || occupied() || document.hidden) return;
-    sessionStorage.setItem("pushups.update", newest);     // if this phone can't remember it, it doesn't update by itself
-    location.reload();
+    const page = await (await fetch("index.html", { cache: "no-store" })).text();
+    if (Number(page.match(/app\.js\?v=(\d+)/)?.[1]) > running) news.innerHTML = newsText();
   } catch {}
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden) update(); });
+news.onclick = async () => {
+  if (updating) return;
+  updating = true; news.innerHTML = newsText();
+  while (busy) await new Promise(done => setTimeout(done, 100));      // a set that is being saved goes first
+  location.reload();
+};
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkVersion(); });
+setInterval(() => { if (!document.hidden && Date.now() - checked > 3e5) checkVersion(); }, 3e4);
 
 // ---------- Start ----------
 $(".loading").textContent = t("Loading…");

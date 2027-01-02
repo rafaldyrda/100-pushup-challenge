@@ -359,6 +359,16 @@ body:has(.tabs) #toast{bottom:calc(84px + env(safe-area-inset-bottom))}
 @media (max-height:900px){[data-page] .athlete{width:86%}[data-page] .day{margin-top:-4px}}
 @media (max-height:740px){[data-page] .team.big{padding:0 20px 8px;font-size:clamp(20px,(min(100vw,480px) - 40px)/(var(--n)*.68),30px)}[data-page] .athlete{width:70%}}
 
+/* A new version is out: above the tabs, or at the top of the pages without tabs. Hidden while a form is being filled in */
+#news button{position:fixed;left:0;right:0;top:0;z-index:5;width:100%;min-height:52px;padding:calc(9px + env(safe-area-inset-top)) 16px 9px;border:0;background:#fff;color:#191919;font-size:16px;line-height:1.3;text-align:center}
+#news b{font-weight:700}
+#news span{display:inline-block;font-weight:700;text-decoration:underline;text-decoration-thickness:3px;text-decoration-color:#8fab00;text-underline-offset:4px}
+body:has(.tabs) #news button{top:auto;bottom:calc(65px + env(safe-area-inset-bottom));padding-top:9px}
+body:has(#app form) #news{display:none}
+body:has(#news button):not(:has(.tabs,#app form)) #app{padding-top:calc(52px + env(safe-area-inset-top))}
+body:has(#news button) [data-page]{padding-bottom:130px}
+body:has(.tabs):has(#news button) #toast{bottom:calc(150px + env(safe-area-inset-bottom))}
+
 /* The four pages and the bar that switches them */
 [data-page]{padding-bottom:66px}
 [data-page]>.strip+.band,.views~[data-list]>.band{margin-top:0}
