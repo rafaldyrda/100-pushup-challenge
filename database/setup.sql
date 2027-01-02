@@ -827,7 +827,8 @@ end $$;
 -- ---------- Reminders ----------
 -- Each phone that turned reminders on has one row. Every 5 minutes the database looks for
 -- phones where it's 6 a.m. (everyone) or 8 p.m. (only players who aren't done) and wakes the
--- sender in database/send-reminders, which delivers the notifications.
+-- sender in database/send-reminders, which delivers the notifications. The same phones hear about
+-- replies and comments on the Wall (private.wall_due, further down).
 create table if not exists private.push_config (
   id int primary key default 1 check (id = 1),
   sender_url text,          -- https://<project>.supabase.co/functions/v1/send-reminders
@@ -849,6 +850,9 @@ create table if not exists private.push_phones (
   created_at timestamptz not null default now()
 );
 alter table private.push_phones add column if not exists session_hash text;  -- which sign-in turned it on
+alter table private.push_phones add column if not exists replies boolean not null default true;
+alter table private.push_phones add column if not exists wall_sent timestamptz not null default now();  -- it heard about everything on the Wall up to here
+alter table private.push_phones add column if not exists wall_before timestamptz;                       -- and this is where it was before that, for a retry
 create index if not exists push_phones_player on private.push_phones (player_id);
 alter table private.push_config enable row level security;
 alter table private.push_phones enable row level security;
@@ -882,7 +886,7 @@ language plpgsql as $$
 declare v private.push_config;
 begin
   select * into v from private.push_config where id = 1;
-  if v.sender_url is null or not exists (select 1 from private.reminders_due()) then return; end if;
+  if v.sender_url is null or not (exists (select 1 from private.reminders_due()) or exists (select 1 from private.wall_due())) then return; end if;
   perform net.http_post(url := v.sender_url, body := '{}'::jsonb,
     headers := jsonb_build_object('Content-Type', 'application/json', 'x-reminder-secret', v.secret), timeout_milliseconds := 30000);
 end $$;
@@ -896,16 +900,17 @@ begin
   update private.push_phones set lang = case when p_lang = 'pl' then 'pl' else 'en' end, session_hash = private.hash_token(p_token)
    where endpoint = p_endpoint and player_id = v_me.id returning * into v;
   return json_build_object('key', (select public_key from private.push_config where id = 1),
-    'morning', coalesce(v.morning, false), 'evening', coalesce(v.evening, false));
+    'morning', coalesce(v.morning, false), 'evening', coalesce(v.evening, false), 'replies', coalesce(v.replies, false));
 end $$;
 
+drop function if exists public.set_reminders(text, text, text, text, boolean, boolean, text);
 create or replace function public.set_reminders(p_token text, p_endpoint text, p_p256dh text, p_auth text,
-  p_morning boolean, p_evening boolean, p_lang text default 'en') returns json
+  p_morning boolean, p_evening boolean, p_lang text default 'en', p_replies boolean default null) returns json
 language plpgsql security definer set search_path = '' as $$
 declare v_me private.players := private.whoami(p_token); v_now timestamp; v_lang text := case when p_lang = 'pl' then 'pl' else 'en' end;
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
-  if not coalesce(p_morning, false) and not coalesce(p_evening, false) then
+  if not coalesce(p_morning, false) and not coalesce(p_evening, false) and not coalesce(p_replies, false) then
     delete from private.push_phones where endpoint = p_endpoint and player_id = v_me.id;
     return public.get_reminders(p_token, p_endpoint, p_lang);
   end if;
@@ -916,11 +921,12 @@ begin
   v_now := private.clock() at time zone v_me.tz;
   -- The phone may have belonged to another player who signed out.
   delete from private.push_phones where endpoint = p_endpoint and player_id <> v_me.id;
-  insert into private.push_phones as ph (endpoint, player_id, p256dh, auth, lang, morning, evening, morning_sent, evening_sent, created_at)
-  values (p_endpoint, v_me.id, p_p256dh, p_auth, v_lang, coalesce(p_morning, false), coalesce(p_evening, false),
+  insert into private.push_phones as ph (endpoint, player_id, p256dh, auth, lang, morning, evening, replies, morning_sent, evening_sent, created_at)
+  values (p_endpoint, v_me.id, p_p256dh, p_auth, v_lang, coalesce(p_morning, false), coalesce(p_evening, false), coalesce(p_replies, true),
     case when v_now::time >= '06:00' then v_now::date end, case when v_now::time >= '20:00' then v_now::date end, private.clock())
   on conflict (endpoint) do update set p256dh = excluded.p256dh, auth = excluded.auth, lang = excluded.lang,
-    morning = excluded.morning, evening = excluded.evening,
+    morning = excluded.morning, evening = excluded.evening, replies = coalesce(p_replies, ph.replies),
+    wall_sent = case when p_replies and not ph.replies then clock_timestamp() else ph.wall_sent end,
     -- Turning one on after its time starts tomorrow.
     morning_sent = case when excluded.morning and not ph.morning then coalesce(excluded.morning_sent, ph.morning_sent) else ph.morning_sent end,
     evening_sent = case when excluded.evening and not ph.evening then coalesce(excluded.evening_sent, ph.evening_sent) else ph.evening_sent end;
@@ -933,7 +939,7 @@ end $$;
 -- Only for the sender. Marks what it hands out, so nobody is reminded twice.
 create or replace function public.reminders_take(p_secret text) returns json
 language plpgsql security definer set search_path = '' as $$
-declare v private.push_config; v_items json;
+declare v private.push_config; v_items json; v_wall json;
 begin
   select * into v from private.push_config where id = 1 for update;  -- one sender at a time
   if p_secret is distinct from v.secret then return private.err('secret', 'Not allowed.'); end if;
@@ -945,7 +951,11 @@ begin
       evening_sent = case when due.kind = 'evening' then due.today else ph.evening_sent end
     from due where due.endpoint = ph.endpoint returning ph.endpoint)
   select coalesce(json_agg(due.item), '[]'::json) into v_items from due join mark using (endpoint);
-  return json_build_object('public_key', v.public_key, 'private_key', v.private_key, 'items', v_items);
+  with due as materialized (select * from private.wall_due()),
+  mark as (update private.push_phones ph set wall_before = ph.wall_sent, wall_sent = due.upto
+    from due where due.endpoint = ph.endpoint returning ph.endpoint)
+  select coalesce(json_agg(due.item), '[]'::json) into v_wall from due join mark using (endpoint);
+  return json_build_object('public_key', v.public_key, 'private_key', v.private_key, 'items', (v_items::jsonb || v_wall::jsonb)::json);
 end $$;
 
 create or replace function public.reminders_keys(p_secret text, p_public text, p_private text) returns json
@@ -966,7 +976,9 @@ begin
     welcomed = ph.welcomed and r.kind <> 'welcome',
     morning_sent = case when r.kind = 'morning' then null else ph.morning_sent end,
     evening_sent = case when r.kind = 'evening' then null else ph.evening_sent end
-  from json_to_recordset(p_retry) as r(endpoint text, kind text) where r.endpoint = ph.endpoint;
+  from json_to_recordset(p_retry) as r(endpoint text, kind text) where r.endpoint = ph.endpoint and r.kind <> 'wall';
+  update private.push_phones ph set wall_sent = coalesce(ph.wall_before, ph.wall_sent)
+  from json_to_recordset(p_retry) as r(endpoint text, kind text) where r.endpoint = ph.endpoint and r.kind = 'wall';
   return json_build_object('ok', true);
 end $$;
 
@@ -1150,6 +1162,8 @@ create index if not exists wall_reactions_player on private.wall_reactions (play
 
 alter table private.wall_posts add column if not exists edited_at timestamptz;
 alter table private.wall_comments add column if not exists edited_at timestamptz;
+alter table private.wall_comments add column if not exists reply_to uuid references private.wall_comments on delete set null;   -- the comment it answers
+create index if not exists wall_comments_reply on private.wall_comments (reply_to);
 
 -- Comments and reactions go with the post, or with the player whose result it was.
 create or replace function private.wall_clean() returns trigger
@@ -1247,10 +1261,41 @@ begin
   from private.wall_items(v_me.challenge_id) x where x.item = p_item;
   if v_item is null then return private.err('gone', 'That post is no longer there.'); end if;
   return json_build_object('item', v_item, 'comments', coalesce((
-    select json_agg(json_build_object('id', x.id, 'player', x.player_id, 'name', x.name, 'text', x.body, 'edited', x.edited_at is not null, 'at', x.created_at) order by x.created_at, x.id)
-    from (select w.*, p.name from private.wall_comments w join private.players p on p.id = w.player_id
+    select json_agg(json_build_object('id', x.id, 'player', x.player_id, 'name', x.name, 'text', x.body, 'edited', x.edited_at is not null, 'at', x.created_at, 'reply', x.reply) order by x.created_at, x.id)
+    from (select w.*, p.name, case when r.id is not null then json_build_object('player', r.player_id, 'name', rp.name, 'text', left(r.body, 200)) end as reply
+          from private.wall_comments w join private.players p on p.id = w.player_id
+          left join private.wall_comments r on r.id = w.reply_to left join private.players rp on rp.id = r.player_id
           where w.challenge_id = v_me.challenge_id and w.item = p_item order by w.created_at desc limit 200) x), '[]'::json));
 end $$;
+
+-- Phones that should hear about the Wall right now: somebody answered this player, or commented on their post or result.
+-- The first one goes out straight away. More within 4 minutes wait and go out together. Nothing between 10 p.m. and 6 a.m.
+create or replace function private.wall_due() returns table (endpoint text, upto timestamptz, item json)
+language sql stable as $$
+  with phone as (
+    select ph.endpoint, ph.p256dh, ph.auth, ph.lang, ph.player_id, ph.wall_sent, p.challenge_id
+    from private.push_phones ph join private.players p on p.id = ph.player_id and p.blocked_at is null
+    join private.challenge c on c.id = p.challenge_id and c.frozen_at is null
+    where ph.replies and ph.wall_sent < clock_timestamp() - interval '4 minutes'
+      and (private.clock() at time zone p.tz)::time >= '06:00' and (private.clock() at time zone p.tz)::time < '22:00'
+  ), news as (
+    select phone.*, w.id, w.item, w.body, w.created_at, a.name, coalesce(r.player_id = phone.player_id, false) as reply,
+      row_number() over (partition by phone.endpoint order by w.created_at desc, w.id) as n, count(*) over (partition by phone.endpoint) as total
+    from phone join private.wall_comments w on w.challenge_id = phone.challenge_id and w.player_id <> phone.player_id
+      and w.created_at > phone.wall_sent and w.created_at > clock_timestamp() - interval '12 hours'
+    join private.players a on a.id = w.player_id
+    left join private.wall_comments r on r.id = w.reply_to
+    where (r.player_id = phone.player_id or starts_with(w.item, 'd:' || phone.player_id || ':')
+        or exists (select 1 from private.wall_posts o where o.player_id = phone.player_id and 'p:' || o.id = w.item))
+      -- whoever wrote there since has already seen it
+      and not exists (select 1 from private.wall_comments m where m.challenge_id = phone.challenge_id and m.item = w.item
+        and m.player_id = phone.player_id and m.created_at > w.created_at)
+  )
+  select news.endpoint, news.created_at, json_build_object('endpoint', news.endpoint, 'p256dh', news.p256dh, 'auth', news.auth, 'lang', news.lang,
+    'kind', 'wall', 'name', news.name, 'reply', news.reply, 'count', news.total, 'item', news.item, 'comment', news.id,
+    'text', case when length(news.body) > 140 then left(regexp_replace(news.body, '\s+', ' ', 'g'), 139) || '…' else regexp_replace(news.body, '\s+', ' ', 'g') end)
+  from news where news.n = 1
+$$;
 
 -- Tidies a message line by line, with at most one empty line in a row.
 create or replace function private.wall_text(p_text text) returns text
@@ -1259,8 +1304,10 @@ language sql immutable as $$
   from regexp_split_to_table(left(p_text, 2000), E'\r?\n') with ordinality l(line, n)
 $$;
 
--- Writes a post, or a comment when p_item is given. The app makes up p_id, so a retry can't post twice.
-create or replace function public.wall_write(p_token text, p_id uuid, p_text text, p_item text default null) returns json
+-- Writes a post, or a comment when p_item is given, which can answer another comment there (p_reply).
+-- The app makes up p_id, so a retry can't post twice.
+drop function if exists public.wall_write(text, uuid, text, text);
+create or replace function public.wall_write(p_token text, p_id uuid, p_text text, p_item text default null, p_reply uuid default null) returns json
 language plpgsql security definer set search_path = '' as $$
 declare v_me private.players := private.whoami(p_token); v_text text;
 begin
@@ -1280,7 +1327,11 @@ begin
               union all select created_at from private.wall_comments where player_id = v_me.id and created_at > clock_timestamp() - interval '1 day') m) then
       return private.err('wait', 'That''s a lot of messages. Wait a minute and try again.'); end if;
     if p_item is null then insert into private.wall_posts (id, challenge_id, player_id, body) values (p_id, v_me.challenge_id, v_me.id, v_text);
-    else insert into private.wall_comments (id, challenge_id, item, player_id, body) values (p_id, v_me.challenge_id, p_item, v_me.id, v_text); end if;
+    else
+      insert into private.wall_comments (id, challenge_id, item, player_id, body, reply_to) values (p_id, v_me.challenge_id, p_item, v_me.id, v_text,
+        (select id from private.wall_comments where id = p_reply and challenge_id = v_me.challenge_id and item = p_item));
+      begin perform private.send_reminders(); exception when others then null; end;   -- tells them straight away
+    end if;
   end if;
   if p_item is null then return public.get_wall(p_token); end if;
   return public.get_wall_post(p_token, p_item);

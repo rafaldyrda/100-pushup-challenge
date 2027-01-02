@@ -68,6 +68,7 @@ async function refresh(quiet) {
     if (v !== version) return;               // something newer arrived meanwhile
     const same = board && $("#rules", app) && plain({ ...b, wall_new: undefined }) === plain(board);     // redrawing would close menus and lose the place
     accept(b); if (!same) home();
+    if (wall.opening && board) openPost(wall.opening.item, wall.opening.comment);
     if (!reminders || photosFor !== b.me) welcome();
   } catch (e) {
     if (v !== version) return;
@@ -216,6 +217,8 @@ const brand = () => {
 function route() {
   const m = location.hash.match(/^#invite=([a-z0-9]{8})$/i);
   if (m) { invite = m[1].toUpperCase(); history.replaceState(null, "", location.pathname + location.search); }
+  const seen = location.hash.match(/^#wall=([pd]:[0-9a-f-]{36}(?::[0-9-]{10})?)&([0-9a-f-]{36})$/);      // from a notification
+  if (seen) { history.replaceState(null, "", location.pathname + location.search); if (store.get()) { openPost(seen[1], seen[2]); if (board) return; } }
   if (store.get()) {
     if (invite) { toast(t("You're already in a challenge on this phone. Sign out to join another.")); invite = ""; }
     return board ? home() : refresh();
@@ -563,7 +566,7 @@ function showTab(name) {
   tab = name;
   app.querySelectorAll("[data-page]").forEach(x => x.hidden = x.dataset.page !== tab);
   app.querySelectorAll("[data-tab]").forEach(b => b.dataset.tab === tab ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
-  if (tab === "wall") { wall.post = wall.editing = null; drawWall(); loadWall(); }
+  if (tab === "wall") { wall.post = wall.editing = null; drawWall(); if (!wall.opening) loadWall(); }
   scrollTo(0, 0);
 }
 function showView(name) {
@@ -596,7 +599,7 @@ function home() {
   const when = before ? t("Starts {day}", { day: niceDay(c.start) }) : after ? t("Challenge finished") : t("Day {n} of {length}", { n, length });
   const page = (name, html) => `<div data-page="${name}" ${name === tab ? "" : "hidden"}>${name === "today" ? "" : `<div class="strip"><b style="--n:${(c.team || "").length || 9}">${esc(c.team || t(TABS.find(x => x[0] === name)[1]))}</b><span>${when}</span></div>`}${html}</div>`;
   const row = (id, title, note, extra = "") => `<button id="${id}" ${extra}><b>${title}</b>${note ? `<span>${note}</span>` : ""}</button>`;
-  const going = !after && !c.frozen, remind = going && !me.cheater, on = [reminders?.morning && t("6 a.m."), reminders?.evening && t("8 p.m.")].filter(Boolean);
+  const going = !after && !c.frozen, remind = !c.frozen && !me.cheater, on = [!after && reminders?.morning && t("6 a.m."), !after && reminders?.evening && t("8 p.m."), reminders?.replies && t("Wall")].filter(Boolean);
   const stage = after && podium(order, me);       // the winners, once the results are final
   app.innerHTML = page("today", `
   <div class="scene${stage ? " stage" : ""}">${stage ? "" : GYM}<header><p>${when}</p>${langSwitch(true)}<button class="link" id="menu">${esc(me.name)}</button></header>
@@ -634,7 +637,7 @@ function home() {
     <div class="key"><span><span class="squares"><i class="full"></i></span>${t("{goal} done", { goal: c.goal })}</span><span><span class="squares"><i style="--p:50%"></i></span>${t("In progress")}</span><span><span class="squares"><i class="miss" style="--p:40%"></i></span>${lang === "pl" ? t("Missed day") : "Missed"}</span><span><span class="squares"><i class="rested"></i></span>${t("Rest day")}</span></div></section></div>`) + page("wall", `<div class="band white wall" id="thewall"></div>`) + page("body", pics + muscleSection()) + page("more", `
   <section><h2>${t("More")}</h2><div class="menu">
     ${going ? row("invite", t("Invite friends"), t(during ? "Anyone can still join. The days before they join count as missed." : "The more friends, the better the race. Your link fills in the code for them.")) : ""}
-    ${remind ? row("reminders", t("Daily reminders"), on.join(", ") || t("Off"), `aria-expanded="${remindersOpen}"`) + (remindersOpen ? remindersBox() : "") : ""}
+    ${remind ? row("reminders", t("Notifications"), on.join(", ") || t("Off"), `aria-expanded="${remindersOpen}"`) + (remindersOpen ? remindersBox(after) : "") : ""}
     ${row("video", t("How to do a proper push-up"), t("Video"))}
     ${row("rules", t("Read the rules"))}
     ${row("account", t("Your account"), t("Name, photo, password and language"))}
@@ -661,8 +664,8 @@ function home() {
   if ($("#photos")) $("#photos").onclick = openPhotos;
   if ($("#potrules")) $("#potrules").onclick = openPotRules;
   if ($("#potnames")) $("#potnames").onclick = () => { potNames = !potNames; home(); $("#potnames").focus({ preventScroll: true }); };
-  if ($("#remind")) $("#remind").onclick = () => setReminders(true, true);
-  app.querySelectorAll("[data-remind]").forEach(b => b.onchange = () => setReminders($("[data-remind=morning]").checked, $("[data-remind=evening]").checked));
+  if ($("#remind")) $("#remind").onclick = () => setReminders(true, true, true);
+  app.querySelectorAll("[data-remind]").forEach(b => b.onchange = () => setReminders(...["morning", "evening", "replies"].map(k => $(`[data-remind=${k}]`)?.checked ?? false)));
   if ($("#rest")) $("#rest").onclick = () => {
     if (resting) return change("set_rest", { p_on: false }, t("Rest day cancelled"));
     if (confirm(t("Take a rest day today? It counts as a completed day. You have {n} left this month.", { n: restLeft }))) change("set_rest", { p_on: true }, t("Rest well. Today counts as completed."));
@@ -871,7 +874,7 @@ function fireworks(cv, rockets, over) {
 
 // ---------- The Wall ----------
 // Results post themselves (the database works them out); people react, comment and write their own.
-const newWall = () => ({ items: null, more: false, post: null, comments: null, text: "", reply: "", edit: "", editing: null, menu: null, at: 0, unread: 0, edits: 0, held: false, sending: false, failed: false, back: 0, retry: null });
+const newWall = () => ({ items: null, more: false, post: null, comments: null, text: "", reply: "", edit: "", editing: null, to: null, hit: null, opening: null, menu: null, at: 0, unread: 0, edits: 0, held: false, sending: false, failed: false, back: 0, retry: null });
 let wall = newWall();
 const LIKES = [["clap", "👏", "Clap"], ["fire", "🔥", "Fire"], ["strong", "💪", "Strong"], ["laugh", "😂", "Funny"]];
 const writing = () => document.activeElement?.matches("#thewall textarea");
@@ -898,7 +901,14 @@ function wallItem(x, alone) {
     <div class="likes">${LIKES.map(([k, icon, name]) => `<button data-like="${k}" aria-pressed="${x.mine.includes(k)}" aria-label="${t(name)}${x.likes[k] ? ": " + x.likes[k] : ""}" ${canWrite() ? "" : "disabled"}>${icon}${x.likes[k] ? `<span>${x.likes[k]}</span>` : ""}</button>`).join("")}</div>${alone ? "" : `${x.comments ? `<button class="link talk" data-open>${x.comments === 1 ? t("1 comment") : t("{n} comments", { n: x.comments })}${x.fresh ? `<i aria-label="${t("New")}"></i>` : ""}</button>` : ""}${canWrite() ? `<div class="reply-to">${face(board.players.find(p => p.id === board.me), 34)}<button data-open="write">${t("Write a comment…")}</button></div>` : ""}`}</article>`;
 }
 const WALL_MAX = 600;      // the database has the same limit
-const wallBox = (key, hint, button) => canWrite() ? `<div class="say ${{ text: "big", reply: "reply", edit: "edit" }[key]}">${key === "edit" ? "" : face(board.players.find(p => p.id === board.me), key === "text" ? 44 : 36)}<div class="box"><textarea rows="1" maxlength="${WALL_MAX}" data-draft="${key}" placeholder="${t(hint)}" aria-label="${t(hint)}" aria-describedby="left-${key}">${esc(wall[key])}</textarea>
+// Whom the comment answers, above the box
+function drawTo() {
+  const box = $("#replyto"); if (!box) return;
+  box.innerHTML = wall.to ? `<span><b>${t("Replying to {name}", { name: esc(wall.to.name) })}</b><span>${esc(wall.to.text)}</span></span><button aria-label="${t("Cancel")}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` : "";
+  if (wall.to) { const b = $("button", box); b.onpointerdown = b.onmousedown = e => e.preventDefault(); b.onclick = () => { wall.to = null; drawTo(); }; }
+}
+const quote = r => `<span class="quote"><b>${r.player === board.me ? t("You") : esc(r.name)}</b><span>${esc(r.text)}</span></span>`;
+const wallBox = (key, hint, button) => canWrite() ? `<div class="say ${{ text: "big", reply: "reply", edit: "edit" }[key]}">${key === "reply" ? `<div id="replyto" role="status"></div>` : ""}${key === "edit" ? "" : face(board.players.find(p => p.id === board.me), key === "text" ? 44 : 36)}<div class="box"><textarea rows="1" maxlength="${WALL_MAX}" data-draft="${key}" placeholder="${t(hint)}" aria-label="${t(hint)}" aria-describedby="left-${key}">${esc(wall[key])}</textarea>
     <div class="send"><span id="left-${key}"></span>${key === "edit" ? `<button class="cancel" data-cancel>${t("Cancel")}</button>` : ""}<button data-send="${key}" aria-label="${t(button)}">${key !== "reply" ? t(button) : `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.500 21 3l-5.500 18-4-7.500z"/></svg>`}</button></div></div></div>` : "";
 
 function wireBoxes(root) {
@@ -922,8 +932,8 @@ function drawWall() {
   const box = $("#thewall"); if (!box) return;
   box.innerHTML = wall.post ? `<button class="link" id="wallback">${t("Back to the wall")}</button><div id="wallpost"></div><div id="wallsaid"></div>${wallBox("reply", "Write a comment…", "Send")}`
     : `${wallBox("text", "Write something to your team…", "Post")}<div id="walllist"></div>`;
-  if ($("#wallback")) $("#wallback").onclick = () => { const back = wall.back; wall.post = wall.comments = wall.editing = null; drawWall(); scrollTo(0, back); loadWall(); };
-  wireBoxes(box);
+  if ($("#wallback")) $("#wallback").onclick = () => { const back = wall.back; wall.post = wall.comments = wall.editing = wall.to = wall.hit = null; drawWall(); scrollTo(0, back); loadWall(); };
+  wireBoxes(box); drawTo();
   fillWall();
 }
 function fillWall() {
@@ -931,7 +941,7 @@ function fillWall() {
     if (!$("#wallpost")) return;
     $("#wallpost").innerHTML = wallItem(wall.post, true);
     $("#wallsaid").innerHTML = !wall.comments ? `<p class="quiet">${t("Loading…")}</p>` : !wall.comments.length ? `<p class="quiet">${t("No comments yet.")}</p>`
-      : wall.comments.map(x => wall.editing === x.id ? `<div class="said editing">${wallBox("edit", "Edit your message", "Save")}</div>` : `<div class="said${x.player === board.me ? " mine" : ""}">${x.player === board.me ? "" : wallFace(x, 36)}<div>${x.player === board.me ? "" : `<b>${esc(x.name)}</b>`}<p>${esc(x.text)}</p><small>${wallTime(x.at)}${x.edited ? ` (${t("edited")})` : ""}</small></div>${wallDots(x, x.id)}</div>`).join("");
+      : wall.comments.map(x => wall.editing === x.id ? `<div class="said editing">${wallBox("edit", "Edit your message", "Save")}</div>` : `<div class="said${x.player === board.me ? " mine" : ""}${x.id === wall.hit ? " hit" : ""}" data-said="${esc(x.id)}">${x.player === board.me ? "" : wallFace(x, 36)}<div>${x.player === board.me ? "" : `<b>${esc(x.name)}</b>`}${x.reply ? quote(x.reply) : ""}<p>${esc(x.text)}</p><small>${wallTime(x.at)}${x.edited ? ` (${t("edited")})` : ""}${canWrite() && x.player !== board.me ? `<button class="answer" data-answer="${esc(x.id)}" aria-label="${t("Reply to {name}", { name: esc(x.name) })}">${t("Reply")}</button>` : ""}</small></div>${wallDots(x, x.id)}</div>`).join("");
   } else {
     if (!$("#walllist")) return;
     $("#walllist").innerHTML = !wall.items ? `<p class="quiet">${wall.failed ? `${t("Can't reach the scoreboard. Check your connection and try again.")} <button class="link" id="wallagain">${t("Try again")}</button>` : t("Loading…")}</p>`
@@ -944,7 +954,7 @@ function fillWall() {
     const x = wall.post || wall.items.find(i => i.id === a.dataset.item);
     a.querySelectorAll("[data-like]").forEach(b => b.onclick = () => like(x, b.dataset.like));
     a.querySelectorAll("[data-open]").forEach(b => b.onclick = () => {
-      wall.back = scrollY; x.fresh = false; wall.post = x; wall.comments = wall.editing = null; wall.reply = ""; wall.retry = null;
+      wall.back = scrollY; x.fresh = false; wall.post = x; wall.comments = wall.editing = wall.to = wall.hit = null; wall.reply = ""; wall.retry = null;
       drawWall(); scrollTo(0, 0);
       if (b.dataset.open) $("[data-draft=reply]").focus();      // phones only open the keyboard straight after a tap
       loadWall().then(() => { if (b.dataset.open && wall.post?.id === x.id) $("#wallsaid").lastElementChild?.scrollIntoView({ block: "center" }); });
@@ -952,6 +962,9 @@ function fillWall() {
   });
   for (const id of ["#wallpost", "#wallsaid", "#walllist"]) if ($(id)) wireBoxes($(id));
   $("#thewall").querySelectorAll("[data-menu]").forEach(b => b.onclick = () => wall.menu === b.dataset.menu ? closeMenu() : openWallMenu(b));
+  $("#thewall").querySelectorAll("[data-answer]").forEach(b => { b.onpointerdown = b.onmousedown = e => e.preventDefault(); b.onclick = () => {
+    wall.to = wall.comments.find(x => x.id === b.dataset.answer); drawTo(); $("[data-draft=reply]").focus();      // phones only open the keyboard straight after a tap
+  }; });
   if ($("[data-cancel]")) $("[data-cancel]").onclick = stopEdit;
 }
 // Takes in an answer from the database. Posts further down that were already loaded stay.
@@ -984,6 +997,23 @@ async function loadWall(before = null) {
     else if (before || post && !wall.comments) { toast(e.message); fillWall(); }
   }
 }
+// From a notification: straight to the post, with the comment outlined.
+async function openPost(item, comment) {
+  wall.opening = { item, comment };
+  if (!board) return;                                  // home() comes back to it once the scores are in
+  const mine = wall, now = wall.opening;
+  if (sheet.open && !locked) sheet.close();
+  if (writing()) document.activeElement.blur();
+  showTab("wall");
+  try {
+    const r = await call("get_wall_post", { p_token: store.get(), p_item: item });
+    if (mine !== wall || now !== wall.opening || tab !== "wall" || wall.post) return;
+    wall.edits++; wall.back = 0; wall.comments = wall.editing = wall.to = wall.retry = null; wall.reply = ""; wall.hit = comment; wall.post = r.item;
+    drawWall(); takeWall(r);
+    $(`[data-said="${comment}"]`)?.scrollIntoView({ block: "center" });
+  } catch (e) { if (mine === wall && now === wall.opening) { wall.opening = null; handle(e); if (board && tab === "wall" && !wall.post) loadWall(); } }
+  finally { if (now === wall.opening) wall.opening = null; }
+}
 async function like(x, kind) {
   const on = !x.mine.includes(kind), mine = wall; wall.edits++;
   x.mine = on ? [...x.mine, kind] : x.mine.filter(k => k !== kind);
@@ -993,15 +1023,16 @@ async function like(x, kind) {
   catch (e) { if (mine === wall) { handle(e); if (board) loadWall(); } }
 }
 async function sendWall(key) {
-  const text = wall[key].trim(), mine = wall, item = key === "reply" ? wall.post.id : null, button = $(`[data-send=${key}]`);
+  const text = wall[key].trim(), mine = wall, item = key === "reply" ? wall.post.id : null, to = item && wall.to?.id || null, button = $(`[data-send=${key}]`);
   if (!text || wall.sending) return $(`[data-draft=${key}]`).focus();
-  if (wall.retry?.text !== text || wall.retry.item !== item) wall.retry = { id: crypto.randomUUID(), text, item };      // the same text again is a retry
+  if (wall.retry?.text !== text || wall.retry.item !== item || wall.retry.to !== to) wall.retry = { id: crypto.randomUUID(), text, item, to };      // the same text again is a retry
   wall.sending = true; wall.edits++; button.disabled = true;
   try {
-    const r = await call("wall_write", { p_token: store.get(), p_id: wall.retry.id, p_text: text, p_item: item });
+    const r = await call("wall_write", { p_token: store.get(), p_id: wall.retry.id, p_text: text, p_item: item, p_reply: to });
     if (mine !== wall) return;
     wall.retry = null; wall.edits++; wall[key] = "";
     if (item !== (wall.post?.id ?? null)) return loadWall();
+    if (item) { wall.to = wall.hit = null; drawTo(); }
     const a = $(`[data-draft=${key}]`); if (a) { a.value = ""; a.oninput(); a.blur(); }
     takeWall(r);
     if (item) $("#wallsaid").lastElementChild?.scrollIntoView({ block: "center" });
@@ -1064,10 +1095,11 @@ async function unpost(id) {
 }
 
 // ---------- Reminders ----------
-// Phone notifications at 6 a.m. and 8 p.m. Each phone has to turn them on itself.
+// Phone notifications at 6 a.m. and 8 p.m., and when somebody answers on the Wall. Each phone has to turn them on itself.
 const ios = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1);
 const canPush = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-let reminders = null, reminding = false, asking = false;    // { key, morning, evening } for this phone
+let reminders = null, reminding = false, asking = false;    // { key, morning, evening, replies } for this phone
+const reminded = r => !!(r && (r.morning || r.evening || r.replies));
 const phonePush = async () => canPush ? (await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription()) || null : null;
 
 async function loadReminders() {
@@ -1077,34 +1109,35 @@ async function loadReminders() {
     const sub = Notification.permission === "granted" ? await phonePush() : null;
     const r = await call("get_reminders", { p_token: token, p_endpoint: sub?.endpoint ?? null, p_lang: lang });
     if (token !== store.get() || reminding) return;
-    const changed = !reminders || r.morning !== reminders.morning || r.evening !== reminders.evening;
+    const changed = !reminders || r.morning !== reminders.morning || r.evening !== reminders.evening || r.replies !== reminders.replies;
     reminders = r;
-    if (changed && (r.morning || r.evening) && board && !busy) home();
+    if (changed && reminded(r) && board && !busy) home();
   } catch {}
 }
 
-function remindersBox() {
-  const on = reminders && (reminders.morning || reminders.evening), off = reminding ? "disabled" : "";
+function remindersBox(after) {
+  const on = reminded(reminders), off = reminding ? "disabled" : "";
   const pick = (kind, title, note) => `<label class="pot-choice"><input type="checkbox" data-remind="${kind}" ${reminders[kind] ? "checked" : ""} ${off}><span><b>${title}</b><small>${note}</small></span></label>`;
   return `<div class="reminders">${on
-    ? `${pick("morning", t("6 a.m."), t("Every morning of the challenge."))}${pick("evening", t("8 p.m."), t("Only if you haven't finished your 100."))}`
-    : `<button class="outline" id="remind" ${off}>${t("Turn on reminders")}</button><p class="quiet">${t("A notification at 6 a.m., and another at 8 p.m. if you haven't finished your 100.")}</p>`}</div>`;
+    ? `${after ? "" : `${pick("morning", t("6 a.m."), t("Every morning of the challenge."))}${pick("evening", t("8 p.m."), t("Only if you haven't finished your 100."))}`}${pick("replies", t("Replies and comments"), t("When someone replies to you or comments on your post. Never between 10 p.m. and 6 a.m."))}`
+    : `<button class="outline" id="remind" ${off}>${t("Turn on notifications")}</button><p class="quiet">${after ? "" : t("A notification at 6 a.m., and another at 8 p.m. if you haven't finished your 100.") + " "}${t("You'll also hear when someone replies to you or comments on your post.")}</p>`}</div>`;
 }
 
-async function setReminders(morning, evening) {
+async function setReminders(morning, evening, replies) {
+  const any = morning || evening || replies;
   if (reminding) return;
   if (!canPush) return remindersHelp();
   // Phones only allow this question straight after a tap, so it comes first.
   asking = true;
-  const allowed = morning || evening ? await Notification.requestPermission().finally(() => asking = false) : "granted";
+  const allowed = any ? await Notification.requestPermission().finally(() => asking = false) : "granted";
   asking = false;
   if (allowed !== "granted") { if (allowed === "denied") remindersHelp(true); return; }
   reminding = true; home();
   let made = null;
   try {
-    const first = !reminders?.morning && !reminders?.evening;
+    const first = !reminded(reminders);
     let sub = await phonePush();
-    if (!sub && (morning || evening)) {
+    if (!sub && any) {
       if (!reminders?.key) reminders = await call("get_reminders", { p_token: store.get() });
       if (!reminders.key) throw {};
       await navigator.serviceWorker.register("sw.js");
@@ -1117,14 +1150,14 @@ async function setReminders(morning, evening) {
     }
     if (sub) {
       const { endpoint, keys } = sub.toJSON();
-      reminders = await call("set_reminders", { p_token: store.get(), p_endpoint: endpoint, p_p256dh: keys.p256dh, p_auth: keys.auth, p_morning: morning, p_evening: evening, p_lang: lang });
-      if (!morning && !evening) await sub.unsubscribe();
+      reminders = await call("set_reminders", { p_token: store.get(), p_endpoint: endpoint, p_p256dh: keys.p256dh, p_auth: keys.auth, p_morning: morning, p_evening: evening, p_replies: replies, p_lang: lang });
+      if (!any) await sub.unsubscribe();
     }
-    toast(t(!morning && !evening ? "Reminders are off" : first ? "Reminders are on. A test notification is on its way." : "Reminders saved"));
+    toast(t(!any ? "Notifications are off" : first ? "Notifications are on. A test one is on its way." : "Notifications saved"));
   } catch (e) {
     made?.unsubscribe().catch(() => {});
     if (e.code === "service") remindersHelp("service");
-    else handle(typeof e.code === "string" ? e : { message: t("This phone couldn't turn on reminders. Try again.") });   // browser errors have number codes
+    else handle(typeof e.code === "string" ? e : { message: t("This phone couldn't turn on notifications. Try again.") });   // browser errors have number codes
   } finally { reminding = false; if (board) home(); }
 }
 
@@ -1225,28 +1258,28 @@ function askPot() {
 const ASKED = "pushups.asked";
 function askReminders(signedIn) {
   if (!board || board.today > board.challenge.end) return;
-  if (canPush ? !reminders?.key || reminders.morning || reminders.evening || Notification.permission === "denied" : true) return;
+  if (canPush ? !reminders?.key || reminded(reminders) || Notification.permission === "denied" : true) return;
   if (sheet.open) { asking = true; return sheet.addEventListener("close", () => setTimeout(() => { asking = false; askReminders(signedIn); }, 300), { once: true }); }
   try { if (!signedIn && localStorage.getItem(ASKED)) return; localStorage.setItem(ASKED, "1"); } catch { if (!signedIn) return; }
-  open(t("Want a daily reminder?"), `<p>${t("We can send a notification to this phone at 6 a.m., and another at 8 p.m. if you haven't finished your 100.")}</p>
+  open(t("Want a daily reminder?"), `<p>${t("We can send a notification to this phone at 6 a.m., and another at 8 p.m. if you haven't finished your 100.")} ${t("You'll also hear when someone replies to you or comments on your post.")}</p>
     <div class="ask"><button class="solid" id="yes">${t("Yes, remind me")}</button><button class="outline" id="later">${t("Not now")}</button></div>
     <p class="quiet">${t("You can change this any time under More.")}</p>`);
-  $("#yes").onclick = () => { sheet.close(); setReminders(true, true); };
+  $("#yes").onclick = () => { sheet.close(); setReminders(true, true, true); };
   $("#later").onclick = () => sheet.close();
 }
 
 function remindersHelp(blocked) {
   const steps = list => `<ol class="steps">${list.map(x => `<li>${t(x)}</li>`).join("")}</ol>`;
-  if (blocked === "service") return open(t("Turn on reminders"), `<p>${t("Your browser couldn't reach the service that delivers its notifications. Try this:")}</p>
-    ${steps(navigator.brave ? ["In Brave's settings, open Privacy and security.", "Turn on Use Google services for push messaging.", "Close Brave fully, open it again and turn on reminders."]
-      : ["Turn off any VPN or ad blocker, and leave private browsing.", "Close the browser fully, open it again and turn on reminders.", "Still not working? Use the app in Chrome instead, or on another network."])}
-    <p class="quiet">${t("Everything else in the app works without reminders.")}</p>`);
-  open(t("Turn on reminders"), blocked
+  if (blocked === "service") return open(t("Turn on notifications"), `<p>${t("Your browser couldn't reach the service that delivers its notifications. Try this:")}</p>
+    ${steps(navigator.brave ? ["In Brave's settings, open Privacy and security.", "Turn on Use Google services for push messaging.", "Close Brave fully, open it again and turn on notifications."]
+      : ["Turn off any VPN or ad blocker, and leave private browsing.", "Close the browser fully, open it again and turn on notifications.", "Still not working? Use the app in Chrome instead, or on another network."])}
+    <p class="quiet">${t("Everything else in the app works without notifications.")}</p>`);
+  open(t("Turn on notifications"), blocked
     ? `<p>${t("Notifications are blocked for this app. Allow them in your phone's settings, then come back and try again.")}</p>`
     : ios && !navigator.standalone
-      ? `<p>${t("On iPhone, reminders only work when the app is on your Home Screen.")}</p>${steps(["In Safari, tap Share, then Add to Home Screen.", "Open the app from its new icon and sign in.", "Tap More, then Daily reminders. Turn them on and tap Allow."])}<p class="quiet">${t("You need iOS 16.4 or later.")}</p>`
+      ? `<p>${t("On iPhone, notifications only work when the app is on your Home Screen.")}</p>${steps(["In Safari, tap Share, then Add to Home Screen.", "Open the app from its new icon and sign in.", "Tap More, then Notifications. Turn them on and tap Allow."])}<p class="quiet">${t("You need iOS 16.4 or later.")}</p>`
       : ios ? `<p>${t("You need iOS 16.4 or later.")}</p>`
-        : `<p>${t("This browser can't show reminders. Open the app in Chrome and turn them on there.")}</p>`);
+        : `<p>${t("This browser can't show notifications. Open the app in Chrome and turn them on there.")}</p>`);
 }
 
 // ---------- Before and after photos ----------
@@ -1746,4 +1779,7 @@ if (!cfg.supabaseUrl || !cfg.supabaseKey) {
   }, 5000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { refresh(true); if (board && tab === "wall") loadWall(); } });
 }
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+  navigator.serviceWorker.addEventListener("message", e => { if (e.data?.item && store.get()) openPost(e.data.item, e.data.comment); });      // a tapped notification, with the app already open
+}

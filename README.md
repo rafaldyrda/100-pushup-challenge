@@ -53,6 +53,7 @@ Players can turn on phone notifications on the tracking page: at 6 a.m. every da
 
 - The app asks after every sign-in, and once on phones that were already signed in.
 - Every phone has to turn them on itself. On iPhone the app must be on the Home Screen (iOS 16.4 or later).
+- The same phones hear when someone answers their comment on the Wall, or comments on their post or result. The first one goes out straight away and more within 4 minutes go out together. Nothing is sent between 10 p.m. and 6 a.m. Tapping it opens the post. Players can switch these off under More, Notifications.
 - The database checks every 5 minutes who is due and wakes the sender, a Supabase Edge Function in `database/send-reminders`. Its texts, in English and Polish, are in `index.ts`.
 - To set it up on a new project: deploy that folder as an Edge Function named `send-reminders` with "Verify JWT" off (it checks its own secret), then run `update private.push_config set sender_url = 'https://YOUR-PROJECT.supabase.co/functions/v1/send-reminders';`
 - The keys are made automatically and stay in the database. Never copy them into this repository.

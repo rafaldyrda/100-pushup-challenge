@@ -1,17 +1,22 @@
-// Sends the 6 a.m. and 8 p.m. reminders. A Supabase Edge Function, woken by the database
+// Sends the 6 a.m. and 8 p.m. reminders, and news about replies and comments on the Wall. A Supabase Edge Function, woken by the database
 // (see "Reminders" in database/setup.sql). It holds no keys: they live in the database.
 import { encrypt, makeKeys, signature } from "./push.js";
 
 const SITE = "https://rafaldyrda.github.io";   // tells Apple and Google who is sending
 const env = (k: string) => Deno.env.get(k) ?? "";
 
-type Item = { endpoint: string; p256dh: string; auth: string; lang: string; kind: string; day: number; length: number; left: number };
+type Item = { endpoint: string; p256dh: string; auth: string; lang: string; kind: string; day: number; length: number; left: number;
+  name: string; reply: boolean; count: number; item: string; comment: string; text: string };      // the second line is only for the Wall
 
 function text(i: Item) {
   const pl = i.lang === "pl";
+  if (i.kind === "wall") return i.count > 1
+    ? [pl ? `Nowe komentarze dla Ciebie: ${i.count}` : `${i.count} new comments for you`, `${i.name}: ${i.text}`]
+    : [i.reply ? (pl ? `${i.name} odpowiada na Twój komentarz` : `${i.name} replied to you`)
+      : (pl ? `${i.name} komentuje Twój wpis` : `${i.name} commented on your post`), i.text];
   if (i.kind === "welcome") return pl
-    ? ["Przypomnienia są włączone", "Tak będą wyglądać."]
-    : ["Reminders are on", "This is what they'll look like."];
+    ? ["Powiadomienia są włączone", "Tak będą wyglądać."]
+    : ["Notifications are on", "This is what they'll look like."];
   if (i.kind === "morning") return pl
     ? [`Dzień ${i.day} z ${i.length}: czas na 100 pompek`, "Zacznij od 10 jeszcze przed prysznicem."]
     : [`Day ${i.day} of ${i.length}: time for your 100`, "Start with 10 before your shower."];
@@ -50,9 +55,10 @@ Deno.serve(async (req: Request) => {
           headers: {
             Authorization: await signature(i.endpoint, SITE, job.public_key, job.private_key),
             "Content-Type": "application/octet-stream", "Content-Encoding": "aes128gcm", Urgency: "high",
-            TTL: String(i.kind === "morning" ? 12 * 3600 : 2 * 3600),
+            TTL: String((i.kind === "morning" ? 12 : i.kind === "wall" ? 4 : 2) * 3600),
           },
-          body: await encrypt(JSON.stringify({ title, body, tag: i.kind === "welcome" ? "welcome" : "today" }), i.p256dh, i.auth),
+          body: await encrypt(JSON.stringify(i.kind === "wall" ? { title, body, tag: i.comment, item: i.item, comment: i.comment }
+            : { title, body, tag: i.kind === "welcome" ? "welcome" : "today" }), i.p256dh, i.auth),
         });
         await r.body?.cancel();
         if (r.ok) sent++;
