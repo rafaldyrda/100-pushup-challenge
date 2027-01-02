@@ -419,14 +419,6 @@ begin
   return json_build_object('ok', true);
 end $$;
 
-create or replace function public.get_board(p_token text) returns json
-language plpgsql security definer set search_path = '' as $$
-declare v_me private.players := private.whoami(p_token);
-begin
-  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
-  return private.board(v_me);
-end $$;
-
 -- The app makes up p_id, so a retry after a dropped connection can't count twice.
 create or replace function public.log_set(p_token text, p_id uuid, p_reps int) returns json
 language plpgsql security definer set search_path = '' as $$
@@ -1121,6 +1113,209 @@ begin
   return public.owner_teams(p_owner);
 end $$;
 
+-- ---------- The Wall: what the team did, and what people write ----------
+-- Results aren't stored. They are worked out from the sets and rest days, so undoing a set takes its post away too.
+-- An item is 'p:' and the id of a written post, or 'd:' with the player and the day for a result.
+alter table private.players add column if not exists wall_seen_at timestamptz;
+create table if not exists private.wall_posts (
+  id uuid primary key,
+  challenge_id int not null references private.challenge on delete cascade,
+  player_id uuid not null references private.players on delete cascade,
+  body text not null,
+  created_at timestamptz not null default clock_timestamp()
+);
+create table if not exists private.wall_comments (
+  id uuid primary key,
+  challenge_id int not null references private.challenge on delete cascade,
+  item text not null,
+  player_id uuid not null references private.players on delete cascade,
+  body text not null,
+  created_at timestamptz not null default clock_timestamp()
+);
+create table if not exists private.wall_reactions (
+  challenge_id int not null references private.challenge on delete cascade,
+  item text not null,
+  player_id uuid not null references private.players on delete cascade,
+  kind text not null check (kind in ('clap', 'fire', 'strong', 'laugh')),
+  primary key (challenge_id, item, player_id, kind)
+);
+alter table private.wall_posts enable row level security;
+alter table private.wall_comments enable row level security;
+alter table private.wall_reactions enable row level security;
+create index if not exists wall_posts_team on private.wall_posts (challenge_id, created_at);
+create index if not exists wall_posts_player on private.wall_posts (player_id);
+create index if not exists wall_comments_team on private.wall_comments (challenge_id, item);
+create index if not exists wall_comments_player on private.wall_comments (player_id);
+create index if not exists wall_reactions_player on private.wall_reactions (player_id);
+
+-- Comments and reactions go with the post, or with the player whose result it was.
+create or replace function private.wall_clean() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if tg_table_name = 'wall_posts' then
+    delete from private.wall_comments where challenge_id = old.challenge_id and item = 'p:' || old.id;
+    delete from private.wall_reactions where challenge_id = old.challenge_id and item = 'p:' || old.id;
+  else
+    delete from private.wall_comments where challenge_id = old.challenge_id and starts_with(item, 'd:' || old.id || ':');
+    delete from private.wall_reactions where challenge_id = old.challenge_id and starts_with(item, 'd:' || old.id || ':');
+  end if;
+  return null;
+end $$;
+drop trigger if exists wall_post_gone on private.wall_posts;
+create trigger wall_post_gone after delete on private.wall_posts for each row execute function private.wall_clean();
+drop trigger if exists wall_player_gone on private.players;
+create trigger wall_player_gone after delete on private.players for each row execute function private.wall_clean();
+
+-- Everything on a team's wall. Never says how many push-ups somebody did above the goal.
+create or replace function private.wall_items(p_challenge int)
+returns table (item text, player_id uuid, kind text, body text, at timestamptz, leads boolean, streak int)
+language sql stable as $$
+  with c as (select * from private.challenge where id = p_challenge),
+  p as (select pl.id, least(private.today_for(pl.tz), (pl.left_at at time zone pl.tz)::date, c.end_date) as last
+        from private.players pl cross join c where pl.challenge_id = c.id and pl.blocked_at is null),
+  run as (
+    select s.player_id, s.day, s.reps, s.created_at, s.by_organizer,
+      sum(s.reps) over (partition by s.player_id, s.day order by s.created_at, s.id) as total
+    from private.sets s join p on p.id = s.player_id cross join c where s.day between c.start_date and p.last),
+  full_day as (
+    -- the set that reached the goal; a day the organizer filled in counts for streaks but isn't news
+    select run.player_id, run.day, 'done' as kind, run.created_at as at, not run.by_organizer as news
+    from run cross join c where run.total >= c.goal and run.total - run.reps < c.goal
+    union all
+    select r.player_id, r.day, 'rest', r.created_at, true
+    from private.rests r join p on p.id = r.player_id cross join c
+    where r.day between c.start_date and p.last
+      and not exists (select 1 from run where run.player_id = r.player_id and run.day = r.day and run.total >= c.goal)),
+  grp as (select f.*, f.day - (row_number() over (partition by f.player_id order by f.day))::int as island from full_day f),
+  counted as (
+    select g.*, (row_number() over (partition by g.player_id, g.island order by g.day))::int as n,
+      min(g.at) filter (where g.kind = 'done' and g.news) over (partition by g.day) as earliest
+    from grp g)
+  select 'd:' || x.player_id || ':' || x.day, x.player_id, x.kind, null::text, x.at,
+    x.kind = 'done' and x.at = x.earliest, case when x.n in (7, 14, 21, 30) then x.n end
+  from counted x where x.news
+  union all
+  select 'p:' || w.id, w.player_id, 'post', w.body, w.created_at, false, null
+  from private.wall_posts w where w.challenge_id = p_challenge
+$$;
+
+-- One item for the app, with its reactions.
+create or replace function private.wall_json(p_me private.players, p_item text, p_player uuid, p_kind text, p_body text, p_at timestamptz, p_leads boolean, p_streak int) returns json
+language sql stable as $$
+  select json_build_object('id', p_item, 'player', p_player, 'name', (select name from private.players where id = p_player),
+    'kind', p_kind, 'text', p_body, 'at', p_at, 'first', p_leads, 'streak', p_streak,
+    'likes', coalesce((select json_object_agg(r.kind, r.n) from (select kind, count(*)::int as n from private.wall_reactions
+       where challenge_id = p_me.challenge_id and item = p_item group by kind) r), '{}'::json),
+    'mine', coalesce((select json_agg(kind) from private.wall_reactions where challenge_id = p_me.challenge_id and item = p_item and player_id = p_me.id), '[]'::json),
+    'comments', (select count(*)::int from private.wall_comments where challenge_id = p_me.challenge_id and item = p_item),
+    'fresh', exists (select 1 from private.wall_comments where challenge_id = p_me.challenge_id and item = p_item and player_id <> p_me.id
+      and created_at > coalesce(p_me.wall_seen_at, p_me.created_at)))   -- has comments this player hasn't seen
+$$;
+
+-- Messages from the others since this player last looked at the wall.
+create or replace function private.wall_new(p_me private.players) returns int
+language sql stable as $$
+  select ((select count(*) from private.wall_posts where challenge_id = p_me.challenge_id and player_id <> p_me.id
+            and created_at > coalesce(p_me.wall_seen_at, p_me.created_at))
+        + (select count(*) from private.wall_comments where challenge_id = p_me.challenge_id and player_id <> p_me.id
+            and created_at > coalesce(p_me.wall_seen_at, p_me.created_at)))::int
+$$;
+
+-- The newest 30, or the 30 before p_before.
+create or replace function public.get_wall(p_token text, p_before timestamptz default null) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token); v_items json; v_more boolean;
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  with w as (select * from private.wall_items(v_me.challenge_id) where p_before is null or at < p_before order by at desc, item limit 31),
+  x as (select w.*, row_number() over (order by w.at desc, w.item) as n from w)
+  select coalesce(json_agg(private.wall_json(v_me, x.item, x.player_id, x.kind, x.body, x.at, x.leads, x.streak) order by x.n) filter (where x.n <= 30), '[]'::json),
+    count(*) > 30 into v_items, v_more from x;
+  if p_before is null then update private.players set wall_seen_at = clock_timestamp() where id = v_me.id; end if;
+  return json_build_object('items', v_items, 'more', v_more);
+end $$;
+
+create or replace function public.get_wall_post(p_token text, p_item text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token); v_item json;
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  select private.wall_json(v_me, x.item, x.player_id, x.kind, x.body, x.at, x.leads, x.streak) into v_item
+  from private.wall_items(v_me.challenge_id) x where x.item = p_item;
+  if v_item is null then return private.err('gone', 'That post is no longer there.'); end if;
+  return json_build_object('item', v_item, 'comments', coalesce((
+    select json_agg(json_build_object('id', x.id, 'player', x.player_id, 'name', x.name, 'text', x.body, 'at', x.created_at) order by x.created_at, x.id)
+    from (select w.*, p.name from private.wall_comments w join private.players p on p.id = w.player_id
+          where w.challenge_id = v_me.challenge_id and w.item = p_item order by w.created_at desc limit 200) x), '[]'::json));
+end $$;
+
+-- Writes a post, or a comment when p_item is given. The app makes up p_id, so a retry can't post twice.
+create or replace function public.wall_write(p_token text, p_id uuid, p_text text, p_item text default null) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token); v_text text;
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
+  select * into v_me from private.players where id = v_me.id for update;   -- one message at a time
+  if v_me.blocked_at is not null then return private.err('blocked', 'You''re blocked for cheating, so you can''t log or change anything.'); end if;
+  -- tidied line by line, with at most one empty line in a row
+  select btrim(regexp_replace(string_agg(private.tidy(l.line), E'\n' order by l.n), E'\n{3,}', E'\n\n', 'g'), E'\n ') into v_text
+  from regexp_split_to_table(left(p_text, 2000), E'\r?\n') with ordinality l(line, n);
+  if coalesce(v_text, '') = '' then return private.err('text', 'Write something first.'); end if;
+  if length(v_text) > 300 then return private.err('text', 'That''s too long. Keep it under 300 characters.'); end if;
+  if p_id is null then return private.err('text', 'Write something first.'); end if;
+  if p_item is not null and not exists (select 1 from private.wall_items(v_me.challenge_id) where item = p_item) then
+    return private.err('gone', 'That post is no longer there.'); end if;
+  if not exists (select 1 from private.wall_posts where id = p_id) and not exists (select 1 from private.wall_comments where id = p_id) then
+    if (select count(*) filter (where at > clock_timestamp() - interval '1 minute') >= 6 or count(*) >= 200
+        from (select created_at as at from private.wall_posts where player_id = v_me.id and created_at > clock_timestamp() - interval '1 day'
+              union all select created_at from private.wall_comments where player_id = v_me.id and created_at > clock_timestamp() - interval '1 day') m) then
+      return private.err('wait', 'That''s a lot of messages. Wait a minute and try again.'); end if;
+    if p_item is null then insert into private.wall_posts (id, challenge_id, player_id, body) values (p_id, v_me.challenge_id, v_me.id, v_text);
+    else insert into private.wall_comments (id, challenge_id, item, player_id, body) values (p_id, v_me.challenge_id, p_item, v_me.id, v_text); end if;
+  end if;
+  if p_item is null then return public.get_wall(p_token); end if;
+  return public.get_wall_post(p_token, p_item);
+end $$;
+
+create or replace function public.wall_react(p_token text, p_item text, p_kind text, p_on boolean) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token);
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
+  if v_me.blocked_at is not null then return private.err('blocked', 'You''re blocked for cheating, so you can''t log or change anything.'); end if;
+  if p_kind is null or p_kind not in ('clap', 'fire', 'strong', 'laugh')
+     or not exists (select 1 from private.wall_items(v_me.challenge_id) where item = p_item) then
+    return private.err('gone', 'That post is no longer there.'); end if;
+  if coalesce(p_on, false) then
+    insert into private.wall_reactions (challenge_id, item, player_id, kind) values (v_me.challenge_id, p_item, v_me.id, p_kind) on conflict do nothing;
+  else
+    delete from private.wall_reactions where challenge_id = v_me.challenge_id and item = p_item and player_id = v_me.id and kind = p_kind; end if;
+  return json_build_object('ok', true);
+end $$;
+
+-- People delete what they wrote. The organizer can delete anyone's.
+create or replace function public.wall_delete(p_token text, p_id uuid) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token);
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
+  delete from private.wall_posts where id = p_id and challenge_id = v_me.challenge_id and (player_id = v_me.id or v_me.is_organizer);
+  delete from private.wall_comments where id = p_id and challenge_id = v_me.challenge_id and (player_id = v_me.id or v_me.is_organizer);
+  return json_build_object('ok', true);
+end $$;
+
+-- The same screen as before, plus the number for the Wall tab.
+create or replace function public.get_board(p_token text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token);
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  return (left(private.board(v_me)::text, -1) || ', "wall_new" : ' || private.wall_new(v_me) || '}')::json;
+end $$;
+
 revoke all on all functions in schema private from public;
 do $$
 declare f regprocedure;
@@ -1131,7 +1326,8 @@ begin
       'organizer_update_player','organizer_hand_over','organizer_new_code','organizer_remove_from_pot',
       'get_reminders','set_reminders','change_name','change_password','leave_challenge','get_sets','organizer_unblock','organizer_close_pot',
       'set_face','get_faces','organizer_remove_face','organizer_set_team',
-      'owner_setup','owner_sign_in','owner_sign_out','owner_teams','owner_freeze_team','owner_delete_team')
+      'owner_setup','owner_sign_in','owner_sign_out','owner_teams','owner_freeze_team','owner_delete_team',
+      'get_wall','get_wall_post','wall_write','wall_react','wall_delete')
   loop
     execute format('revoke all on function %s from public', f);
     execute format('grant execute on function %s to anon', f);

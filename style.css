@@ -373,12 +373,58 @@ body:has(.tabs):has(#news button) #toast{bottom:calc(150px + env(safe-area-inset
 [data-page]{padding-bottom:66px}
 [data-page]>.strip+.band,.views~[data-list]>.band{margin-top:0}
 .tabs{position:fixed;left:0;right:0;bottom:0;z-index:4;background:#111;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
-.tabs div{display:grid;grid-template-columns:repeat(4,1fr);max-width:480px;margin:0 auto}
+.tabs div{display:grid;grid-template-columns:repeat(5,1fr);max-width:480px;margin:0 auto}
 .tabs button{position:relative;display:grid;justify-items:center;align-content:center;gap:2px;min-height:64px;padding:7px 2px 5px;border:0;background:none;font-size:13px;font-weight:600;line-height:1.2;color:var(--soft)}
 .tabs svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:square;stroke-linejoin:round}
 .tabs [aria-current]{color:var(--lime)}
 .tabs [aria-current]::before{content:"";position:absolute;top:-1px;left:18%;right:18%;height:4px;background:var(--lime)}
 .tabs :focus-visible{outline-offset:-4px}
+.badge{position:absolute;top:5px;left:calc(50% + 5px);min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--miss);color:#191919;font-size:13px;font-weight:700;font-style:normal;line-height:20px;text-align:center}
+.badge:empty{display:none}
+/* The Wall */
+[data-page=wall]{margin-bottom:calc(-44px - env(safe-area-inset-bottom));padding-bottom:0!important}
+.wall{min-height:calc(var(--high) - 56px - env(safe-area-inset-top));padding-top:18px;padding-bottom:calc(90px + env(safe-area-inset-bottom))}
+.wall:has(#wallsaid){padding-bottom:calc(65px + env(safe-area-inset-bottom))}
+body:has(#news button) .wall{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
+.wall article{padding:16px 0;border-bottom:1px solid var(--line)}
+.by{display:flex;align-items:center;gap:12px}
+.by>div{flex:1;min-width:0}
+.by b{display:block;font-size:18px;line-height:1.25;font-weight:700;overflow-wrap:anywhere}
+.by small,.said small{font-size:14px;color:var(--soft)}
+.by .link,.said .link{min-height:0;padding:6px 0;font-size:14px;color:var(--soft);text-decoration-thickness:1px;text-decoration-color:currentColor;text-underline-offset:3px}
+.by .link{align-self:flex-start;padding:10px 0 10px 10px}
+.wall .text,.said p{white-space:pre-line;overflow-wrap:anywhere}
+.wall .text{margin-top:9px;font-size:18px;line-height:1.4}
+.news{margin-top:10px;padding:11px 14px;background:var(--lime);color:#191919;font-size:20px;font-weight:800;font-style:italic;text-transform:uppercase;line-height:1.2}
+.news.rested{background:var(--rest)}
+.news small{display:block;font-size:16px}
+.likes{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+.likes button{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:50px;min-height:40px;padding:3px 11px;border:2px solid #cfcfcf;border-radius:99px;background:none;font-size:17px;font-weight:600;line-height:1}
+.likes button:disabled{opacity:1}
+.likes [aria-pressed=true]{border-color:#191919;background:var(--lime)}
+.likes .fresh::after{content:"";position:absolute;top:-4px;right:-2px;width:13px;height:13px;border-radius:50%;background:var(--miss);border:2px solid #fff}
+.say{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}
+.say textarea{width:100%;min-height:52px;max-height:40vh;padding:12px 13px;border:2px solid #767676;border-radius:0;background:#f3f3f3;color:#191919;font:inherit;font-size:17px;line-height:1.35;resize:none}
+.say textarea::placeholder{color:#555;opacity:1;white-space:nowrap}
+.say button{min-height:52px;padding:0 17px;border:0;background:#191919;color:var(--lime);font-size:16px;font-weight:700;text-transform:uppercase}
+.say button:disabled{opacity:.5}
+#wallsaid{min-height:120px;padding:6px 0 18px}
+#wallsaid>.quiet,#walllist>.quiet{padding:22px 0;text-align:center}
+#wallsaid~.say{position:sticky;bottom:calc(65px + env(safe-area-inset-bottom));margin:0 -20px;padding:10px 20px;background:#fff;border-top:1px solid var(--line)}
+body:has(#news button) #wallsaid~.say{bottom:calc(128px + env(safe-area-inset-bottom))}
+#wallback{padding-top:0}
+#wallback+#wallpost article{padding-top:6px}
+#wallmore{width:100%;margin-top:20px;background:none;cursor:pointer}
+.said{display:flex;align-items:flex-end;gap:10px;margin-top:12px}
+.said .face{flex:none}
+.said>div{max-width:78%;min-width:0;padding:9px 13px;background:#efefef}
+.said b{display:block;font-size:14px;font-weight:700;overflow-wrap:anywhere}
+.said .link{margin-left:10px}
+.said.mine{justify-content:flex-end}
+.said.mine>div{background:var(--lime);--soft:#3b4600}
+/* While typing, the keyboard needs the room more than the tabs do */
+body:has(#thewall textarea:focus) .tabs,body:has(#thewall textarea:focus) #news{display:none}
+body:has(#thewall textarea:focus) #wallsaid~.say{bottom:0}
 .strip{display:flex;justify-content:space-between;align-items:center;gap:14px;min-height:56px;padding-top:env(safe-area-inset-top);font-weight:600}
 .strip b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:.15em;font-size:clamp(15px,(min(100vw,480px) - 152px)/(var(--n)*.63),22px);font-weight:800;font-style:italic;text-transform:uppercase;color:var(--lime)}
 .strip span{flex:none}
@@ -409,4 +455,4 @@ body:has(.tabs):has(#news button) #toast{bottom:calc(150px + env(safe-area-inset
 @media (max-width:350px){.body{margin-left:-14px;margin-right:-14px}#app{padding-left:14px;padding-right:14px}.scene,.band{margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}.team.big{margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}header{gap:8px;margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}header p{font-size:17px}.plate{font-size:22px}.plate.sx{font-size:16px}thead th:nth-child(n+3){padding-left:9px}h2{font-size:29px}table{font-size:15px}thead th{font-size:12.500px;white-space:nowrap}th,td{padding-left:4px}th:first-child,td:first-child{width:22px;padding-left:5px}th:last-child,td:last-child{padding-right:5px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .sure{font-size:18px;line-height:1.35}
-@media (max-width:350px){.views button{font-size:15px}.tabs button{font-size:12.5px}}
+@media (max-width:350px){.views button{font-size:15px}.tabs button{font-size:12px}#wallsaid~.say{margin:0 -14px;padding-left:14px;padding-right:14px}.likes{gap:5px}.likes button{min-width:46px;padding:3px 9px}}
