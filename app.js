@@ -597,13 +597,14 @@ function home() {
   const page = (name, html) => `<div data-page="${name}" ${name === tab ? "" : "hidden"}>${name === "today" ? "" : `<div class="strip"><b style="--n:${(c.team || "").length || 9}">${esc(c.team || t(TABS.find(x => x[0] === name)[1]))}</b><span>${when}</span></div>`}${html}</div>`;
   const row = (id, title, note, extra = "") => `<button id="${id}" ${extra}><b>${title}</b>${note ? `<span>${note}</span>` : ""}</button>`;
   const going = !after && !c.frozen, remind = going && !me.cheater, on = [reminders?.morning && t("6 a.m."), reminders?.evening && t("8 p.m.")].filter(Boolean);
+  const stage = after && podium(order, me);       // the winners, once the results are final
   app.innerHTML = page("today", `
-  <div class="scene">${GYM}<header><p>${when}</p>${langSwitch(true)}<button class="link" id="menu">${esc(me.name)}</button></header>
+  <div class="scene${stage ? " stage" : ""}">${stage ? "" : GYM}<header><p>${when}</p>${langSwitch(true)}<button class="link" id="menu">${esc(me.name)}</button></header>
     ${c.team ? `<p class="team big" style="--n:${teamWidth(c.team)}">${esc(c.team)}</p>` : me.organizer && !after && !c.frozen ? `<p class="team"><button class="link" id="nameteam">${t("Name your team")}</button></p>` : ""}
-  ${after ? finish(order, me) : `
+  ${stage ? stage : after ? finish(order, me) : `
     <div class="ring${total >= c.goal ? " complete" : resting ? " resting" : ""}"><svg viewBox="0 0 200 200" aria-hidden="true"><circle class="disc" cx="100" cy="100" r="98"/><circle class="hub" cx="100" cy="100" r="73"/>${ring}</svg>
       <div class="count"><strong class="${total > 999 ? "long" : ""}">${num(total)}</strong><span>${total > c.goal ? t("Done, {n} extra", { n: num(total - c.goal) }) : total === c.goal ? t("Done for today") : resting ? t("Rest day") : t("{n} to go", { n: c.goal - total })}</span></div></div>`}
-    ${Athlete.html}</div>
+    ${stage ? "" : Athlete.html}</div>
   ${c.frozen ? `<div class="day"><p class="banner"><b>${t("This team is frozen")}</b>${t("You can still look, but nobody can log push-ups or change anything right now.")}</p></div>` : ""}
   ${me.cheater && !after ? `<div class="day"><p class="banner cheat"><b>${t("Blocked for cheating")}</b>${t("You can still look, but you can't log push-ups any more.")} ${t(me.organizer ? BLOCKED_ORGANIZER : BLOCKED_HELP)}</p></div>` : ""}
   ${after ? "" : `${c.frozen || me.cheater ? "" : `<div class="day">
@@ -642,6 +643,8 @@ function home() {
   <nav class="tabs"><div>${TABS.map(([k, name, icon]) => `<button data-tab="${k}" ${k === tab ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${t(k === "today" && after ? "Results" : name)}${k === "wall" ? `<i class="badge" id="unread"></i>` : ""}</button>`).join("")}</div></nav>`;
 
   drawWall(); drawUnread();
+  if ($("#reveal")) $("#reveal").onclick = reveal;
+  if ($("#sharewin")) { $("#sharewin").onclick = sharePodium; setTimeout(podiumPicture, 1200); }      // made in advance, because phones only share straight after a tap
   if (body && body.dataset.lang === lang) $(".muscles")?.replaceWith(body);
   if (me.cheater) rememberTeam(c.invite_code);
   Athlete.show(false);
@@ -704,16 +707,103 @@ function month(p, c, length) {
   return `<div class="${p.id === board.me ? "me" : ""}">${who(p, 26, tag(p))}<div class="squares" style="--n:${length}" role="img" aria-label="${t("Days done: {done}, missed: {missed}, rest days: {rests}", { ...p, rests: p.rests.length })}">${cells}</div></div>`;
 }
 
-function finish(order, me) {
-  const best = out(order[0]) ? 0 : order[0].done, top = order.filter(p => p.rank === 1).map(p => p.name);
-  const title = board.final && !best ? t("Nobody finished a day in {month}", { month: monthName(board.challenge.start) }) : board.final ? t(top.length > 1 ? "{name} win {month}" : "{name} wins {month}", { month: monthName(board.challenge.start), name: esc(top.join(t(" and "))) }) : t("Final results are close");
-  const notes = [];
+const places = order => [1, 2, 3].map(rank => ({ rank, who: order.filter(p => !out(p) && p.done && p.rank === rank) })).filter(x => x.who.length);
+// What goes under the results: ties, the pot and the player's own numbers.
+function resultNotes(order, me) {
+  const best = out(order[0]) ? 0 : order[0].done, notes = [];
   if (!board.final) notes.push(t("The results become final 24 hours after everyone's last day. Until then, the organizer can still fix a mistake."));
-  else if (best && top.length === 1 && order.filter(p => p.done === best && !out(p)).length > 1) notes.push(t("It was a tie, so extra push-ups decided it."));
+  else if (best && order.filter(p => p.rank === 1).length === 1 && order.filter(p => p.done === best && !out(p)).length > 1) notes.push(t("It was a tie, so extra push-ups decided it."));
   const inPot = board.players.filter(p => p.pot), takers = inPot.filter(p => p.pot_rank === 1).map(p => p.name);
   if (board.final && inPot.length > 1) notes.push(`<b>${!inPot.some(p => p.done && !out(p)) ? t("Nobody wins the pot. Everyone in it gets their own money back.") : t(takers.length > 1 ? "{name} split the {money} pot." : "{name} wins the {money} pot.", { name: esc(takers.join(t(" and "))), money: money(inPot.length * board.challenge.stake) })}</b>`);
-  notes.push(t("Your days done: {days}. Your extra push-ups: {extra}.", { days: me.done, extra: num(board.my_extra) }) + (board.extras_hidden ? " " + t(HIDDEN) : ""));
-  return `<div class="winner">${board.final && best ? `<div class="faces">${order.filter(p => p.rank === 1).slice(0, 4).map(p => face(p, 110)).join("")}</div>` : ""}<h1>${title}</h1>${notes.map(n => `<p>${n}</p>`).join("")}</div>`;
+  notes.push((board.final && !out(me) ? t("Your place: {n}.", { n: me.rank }) + " " : "") + t("Your days done: {days}. Your extra push-ups: {extra}.", { days: me.done, extra: num(board.my_extra) }) + (board.extras_hidden ? " " + t(HIDDEN) : ""));
+  return notes;
+}
+// Before the results are final, or when nobody finished a single day.
+function finish(order, me) {
+  const title = board.final ? t("Nobody finished a day in {month}", { month: monthName(board.challenge.start) }) : t("Final results are close");
+  return `<div class="winner"><h1>${title}</h1>${resultNotes(order, me).map(n => `<p>${n}</p>`).join("")}</div>`;
+}
+
+// ---------- The podium ----------
+// Third place first, then second, then the winner. Each phone remembers how far its player got.
+const podiumKey = () => `pushups.podium.${board.challenge.start}.${board.me}`;
+let podiumMemory = {}, podiumNew = 0, podiumFile = null;
+const revealed = () => { try { return Number(localStorage.getItem(podiumKey())) || podiumMemory[podiumKey()] || 0; } catch { return podiumMemory[podiumKey()] || 0; } };
+const dayCount = n => n === 1 ? t("1 day") : t("{n} days", { n });
+const CROWN = "M4 34 1 9l15 11L30 2l14 18L59 9l-3 25z";
+// The same pieces every time, so they don't jump when the screen is drawn again: [across, down, turn, color], all from 0 to 1.
+const CONFETTI = (() => { let x = 11; const r = () => (x = x * 16807 % 2147483647) / 2147483647; return Array.from({ length: 50 }, (_, i) => i % 3 ? [r(), r() * .36, r(), r()] : [r() * .07 + (i % 2 ? .93 : 0), r(), r(), r()]); })();      // above the names or beside them, never behind
+const PAPER = ["#d7ff00", "#fff", "#35b8ff", "#ff5a36"];
+function podium(order, me) {
+  const steps = places(order); if (!board.final || !steps.length) return "";
+  const open = Math.min(revealed(), steps.length), done = open === steps.length, next = steps[steps.length - 1 - open];
+  const step = ({ rank, who }, i) => {
+    const up = i >= steps.length - open, more = who.length - 3;
+    return `<div class="step s${rank}${up && podiumNew === rank ? " new" : ""}">${!up ? `<span class="mystery" aria-label="${t("Not revealed yet")}">?</span>`
+      : `${rank === 1 ? `<svg class="crown" viewBox="0 0 60 38" aria-hidden="true"><path d="${CROWN}"/></svg>` : ""}<span class="faces${who.length > 1 ? " many" : ""}">${who.slice(0, 3).map(p => face(p, 100)).join("")}</span>${who.slice(0, 3).map(p => `<b>${esc(p.name)}</b>`).join("")}${more > 0 ? `<b>+${more}</b>` : ""}<small>${dayCount(who[0].done)}</small>`}<div class="block">${rank}</div></div>`;
+  };
+  const shown = steps.map(step);
+  return `<div class="podium"><i class="beam"></i><i class="beam"></i><i class="beam"></i>
+    ${done ? `<div class="paper${podiumNew ? " falling" : ""}" aria-hidden="true">${CONFETTI.map(([x, y, turn, c]) => `<i style="left:${(x * 100).toFixed(1)}%;top:${(y * 100).toFixed(1)}%;--turn:${Math.round(turn * 360)}deg;--wait:${(c * .9).toFixed(2)}s;background:${PAPER[Math.floor(c * 4)]}"></i>`).join("")}</div>` : ""}
+    <h1>${t("{month} winners", { month: `<em>${monthName(board.challenge.start)}</em>` })}</h1>
+    <div class="stand" style="--cols:${steps.length}">${[1, 0, 2].map(i => shown[steps.findIndex(s => s.rank === i + 1)] || "").join("")}</div></div>
+    ${done ? `<button class="solid" id="sharewin">${t("Share the results")}</button><div class="notes">${resultNotes(order, me).map(n => `<p>${n}</p>`).join("")}</div>`
+      : `<button class="solid" id="reveal">${t(next.rank === 1 ? next.who.length > 1 ? "Reveal the winners" : "Reveal the winner" : next.rank === 2 ? "Reveal 2nd place" : "Reveal 3rd place")}</button>`}`;
+}
+function reveal() {
+  const steps = places(ranked()), n = Math.min(revealed() + 1, steps.length);
+  podiumMemory[podiumKey()] = n; try { localStorage.setItem(podiumKey(), n); } catch {}
+  podiumNew = steps[steps.length - n].rank; home(); podiumNew = 0;
+  $("#reveal, #sharewin").scrollIntoView({ block: "nearest" });
+  setTimeout(() => app.querySelectorAll(".step.new, .falling").forEach(x => x.classList.remove("new", "falling")), 3200);     // or they'd play again with every change of tab
+  if (n < steps.length || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const cv = document.body.appendChild(Object.assign(document.createElement("canvas"), { className: "sky" }));
+  fireworks(cv, 8, () => cv.remove());
+}
+// The podium as a picture, for the phone's share menu.
+async function podiumPicture() {
+  if (!board?.final) return null;
+  const steps = places(ranked()), key = JSON.stringify([lang, board.challenge.team, steps.map(s => s.who.map(p => [p.name, p.done, faces[p.id]?.version]))]);
+  if (podiumFile?.key === key) return podiumFile.file;
+  const W = 1080, H = 1350, floor = 1150, cv = document.createElement("canvas"), g = cv.getContext("2d");
+  cv.width = W; cv.height = H;
+  const font = (size, style = "700") => g.font = `${style} ${size}px Kanit, sans-serif`;
+  await Promise.all(["italic 800 80px Kanit", "700 40px Kanit"].map(f => document.fonts.load(f, "Aaą")));
+  const write = (text, x, y, size, width, color, style) => { do font(size, style); while (g.measureText(text).width > width && size-- > 20); g.fillStyle = color; g.fillText(text, x, y); };
+  const glow = g.createRadialGradient(W / 2, 640, 0, W / 2, 640, 720); glow.addColorStop(0, "#4a4a4a"); glow.addColorStop(1, "#191919");
+  g.fillStyle = glow; g.fillRect(0, 0, W, H); g.textAlign = "center";
+  for (const x of [210, 540, 870]) { const beam = g.createLinearGradient(0, 260, 0, 1130); beam.addColorStop(0, "#ffffff38"); beam.addColorStop(1, "#ffffff00"); g.fillStyle = beam; g.beginPath(); g.moveTo(x - 35, 260); g.lineTo(x + 35, 260); g.lineTo(x + 215, 1130); g.lineTo(x - 215, 1130); g.fill(); }
+  for (const [x, y, turn, c] of CONFETTI) { g.save(); g.translate(x * W, 270 + y * 760); g.rotate(turn * 6.283); g.fillStyle = PAPER[Math.floor(c * 4)]; g.fillRect(-11, -18, 22, 36); g.restore(); }
+  if (board.challenge.team) write(board.challenge.team.toUpperCase(), W / 2, 125, 96, W - 100, "#d7ff00", "italic 800");
+  write(t("{month} winners", { month: monthName(board.challenge.start) }).toUpperCase(), W / 2, 225, 74, W - 100, "#fff", "italic 800");
+  const look = { 1: [330, "#d7ff00", "#eaff7a", 290, 190], 2: [230, "#e4e4e4", "#fff", 220, 140], 3: [165, "#8f8f8f", "#b4b4b4", 200, 125] }, wide = 320, cols = [2, 1, 3].map(r => steps.find(s => s.rank === r)).filter(Boolean);
+  for (const [i, { rank, who }] of cols.entries()) {
+    const [high, color, lid, size, number] = look[rank], x = W / 2 + (i - (cols.length - 1) / 2) * wide, top = floor - high, few = who.slice(0, 3), d = few.length > 1 ? size * .62 : size;
+    g.fillStyle = color; g.fillRect(x - wide / 2, top, wide, high);
+    g.fillStyle = lid; g.beginPath(); g.moveTo(x - wide / 2, top); g.lineTo(x - wide / 2 + 38, top - 36); g.lineTo(x + wide / 2 - 38, top - 36); g.lineTo(x + wide / 2, top); g.fill();
+    write(String(rank), x - 6, top + number * .86, number, wide, "#191919", "italic 800");
+    let y = top - 62; write(dayCount(who[0].done), x, y, 32, wide - 20, "#d0d0d0"); y -= 46;
+    const names = few.map(p => p.name).concat(who.length > 3 ? ["+" + (who.length - 3)] : []).reverse();
+    for (const name of names) { write(name, x, y, rank === 1 ? 46 : 38, wide - 20, "#fff"); y -= 48; }
+    const mid = y - d / 2 + 4;
+    for (const [n, p] of few.entries()) {
+      const cx = x + (n - (few.length - 1) / 2) * d * .72;
+      g.save(); g.beginPath(); g.arc(cx, mid, d / 2, 0, 6.283); g.fillStyle = "#5a5a5a"; g.fill(); g.clip();
+      const url = faces[p.id]?.url, img = new Image(); let ok = false;
+      if (url) try { img.src = url; await img.decode(); ok = true; } catch {}
+      if (ok) g.drawImage(img, cx - d / 2, mid - d / 2, d, d); else write([...p.name][0].toUpperCase(), cx, mid + d * .17, d * .46, d, "#fff");
+      g.restore(); g.beginPath(); g.arc(cx, mid, d / 2, 0, 6.283); g.lineWidth = 11; g.strokeStyle = color; g.stroke();
+    }
+    if (rank === 1) { g.save(); g.translate(x - 75, mid - d / 2 - 82); g.scale(2.5, 2.5); const c = new Path2D(CROWN); g.fillStyle = "#ffd33d"; g.fill(c); g.lineWidth = 2.5; g.lineJoin = "round"; g.strokeStyle = "#191919"; g.stroke(c); g.restore(); }
+  }
+  g.fillStyle = "#191919"; g.fillRect(0, floor, W, H - floor);
+  write(t("100 push-ups a day"), W / 2, floor + 118, 60, W - 100, "#d7ff00", "italic 800");
+  const file = new File([await toJpeg(cv)], `podium-${board.challenge.start.slice(0, 7)}.jpg`, { type: "image/jpeg" });
+  podiumFile = { key, file }; return file;
+}
+async function sharePodium(e) {
+  const b = e.currentTarget; b.disabled = true;
+  try { await sendFiles([await podiumPicture()]); } catch { toast(t("Something went wrong. Try again.")); } finally { b.disabled = false; }
 }
 
 // ---------- Logging ----------
@@ -751,7 +841,10 @@ function cheer(n, text, rockets) {
   cheerBox.innerHTML = `<canvas aria-hidden="true"></canvas><div><b>${num(n)}</b><h2>${t("Congratulations!")}</h2><p>${t(text)}</p></div>`;
   cheerTimer = setTimeout(endCheer, 2500 + rockets * 400);
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;   // the message is enough
-  const cv = $("canvas", cheerBox), g = cv.getContext("2d"), w = innerWidth, h = innerHeight, k = Math.min(devicePixelRatio || 1, 2);
+  fireworks($("canvas", cheerBox), rockets);
+}
+function fireworks(cv, rockets, over) {
+  const g = cv.getContext("2d"), w = innerWidth, h = innerHeight, k = Math.min(devicePixelRatio || 1, 2);
   cv.width = w * k; cv.height = h * k; g.scale(k, k);
   const colors = ["#d7ff00", "#fff", "#3ea6ff", "#ff5a36"], sparks = [];
   let sent = 0, start, last;
@@ -771,7 +864,7 @@ function cheer(n, text, rockets) {
       g.globalAlpha = s.life; g.strokeStyle = s.color; g.beginPath(); g.moveTo(s.x, s.y); g.lineTo(s.x - s.vx * .05, s.y - s.vy * .05); g.stroke();
     }
     g.globalAlpha = 1;
-    if (sent < rockets || sparks.length) requestAnimationFrame(frame);
+    if (sent < rockets || sparks.length) requestAnimationFrame(frame); else over?.();
   };
   requestAnimationFrame(frame);
 }
