@@ -800,7 +800,7 @@ function wallItem(x, alone) {
   const id = x.id.slice(2), says = x.kind === "post" && wall.editing === id ? wallBox("edit", "Edit your message", "Save") : x.kind === "post" ? `<p class="text">${esc(x.text)}</p>`
     : `<div class="news${x.kind === "rest" ? " rested" : ""}">${[x.kind === "rest" ? t("Taking a rest day") : done, x.first && t("First one of the day!"), x.streak && t("{n} days in a row", { n: x.streak })].filter(Boolean).map((a, i) => i ? `<small>${a}</small>` : a).join("")}</div>`;
   return `<article data-item="${esc(x.id)}"><div class="by">${wallFace(x, 44)}<div><b>${esc(x.name)}</b><small>${wallTime(x.at)}${x.edited ? ` (${t("edited")})` : ""}</small></div>${x.kind === "post" && wall.editing !== id ? wallLinks(x, id) : ""}</div>${says}
-    <div class="likes">${LIKES.map(([k, icon, name]) => `<button data-like="${k}" aria-pressed="${x.mine.includes(k)}" aria-label="${t(name)}${x.likes[k] ? ": " + x.likes[k] : ""}" ${canWrite() ? "" : "disabled"}>${icon}${x.likes[k] ? `<span>${x.likes[k]}</span>` : ""}</button>`).join("")}${alone ? "" : `<button data-open aria-label="${t("Comments")}: ${x.comments}" class="${x.fresh ? "fresh" : ""}">💬${x.comments ? `<span>${x.comments}</span>` : ""}</button>`}</div></article>`;
+    <div class="likes">${LIKES.map(([k, icon, name]) => `<button data-like="${k}" aria-pressed="${x.mine.includes(k)}" aria-label="${t(name)}${x.likes[k] ? ": " + x.likes[k] : ""}" ${canWrite() ? "" : "disabled"}>${icon}${x.likes[k] ? `<span>${x.likes[k]}</span>` : ""}</button>`).join("")}</div>${alone ? "" : `${x.comments ? `<button class="link talk" data-open>${x.comments === 1 ? t("1 comment") : t("{n} comments", { n: x.comments })}${x.fresh ? `<i aria-label="${t("New")}"></i>` : ""}</button>` : ""}${canWrite() ? `<div class="reply-to">${face(board.players.find(p => p.id === board.me), 34)}<button data-open="write">${t("Write a comment…")}</button></div>` : ""}`}</article>`;
 }
 const WALL_MAX = 600;      // the database has the same limit
 const wallBox = (key, hint, button) => canWrite() ? `<div class="say ${{ text: "big", reply: "reply", edit: "edit" }[key]}">${key === "edit" ? "" : face(board.players.find(p => p.id === board.me), key === "text" ? 44 : 36)}<div class="box"><textarea rows="1" maxlength="${WALL_MAX}" data-draft="${key}" placeholder="${t(hint)}" aria-label="${t(hint)}" aria-describedby="left-${key}">${esc(wall[key])}</textarea>
@@ -847,7 +847,12 @@ function fillWall() {
   $("#thewall").querySelectorAll("[data-item]").forEach(a => {
     const x = wall.post || wall.items.find(i => i.id === a.dataset.item);
     a.querySelectorAll("[data-like]").forEach(b => b.onclick = () => like(x, b.dataset.like));
-    if ($("[data-open]", a)) $("[data-open]", a).onclick = () => { wall.back = scrollY; x.fresh = false; wall.post = x; wall.comments = wall.editing = null; wall.reply = ""; wall.retry = null; drawWall(); scrollTo(0, 0); loadWall(); };
+    a.querySelectorAll("[data-open]").forEach(b => b.onclick = () => {
+      wall.back = scrollY; x.fresh = false; wall.post = x; wall.comments = wall.editing = null; wall.reply = ""; wall.retry = null;
+      drawWall(); scrollTo(0, 0);
+      if (b.dataset.open) $("[data-draft=reply]").focus();      // phones only open the keyboard straight after a tap
+      loadWall().then(() => { if (b.dataset.open && wall.post?.id === x.id) $("#wallsaid").lastElementChild?.scrollIntoView({ block: "center" }); });
+    });
   });
   for (const id of ["#wallpost", "#wallsaid", "#walllist"]) if ($(id)) wireBoxes($(id));
   $("#thewall").querySelectorAll("[data-edit]").forEach(b => b.onclick = () => {
