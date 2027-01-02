@@ -383,16 +383,17 @@ body:has(.tabs):has(#news button) #toast{bottom:calc(150px + env(safe-area-inset
 .badge:empty{display:none}
 /* The Wall */
 [data-page=wall]{margin-bottom:calc(-44px - env(safe-area-inset-bottom));padding-bottom:0!important}
-.wall{min-height:calc(var(--high) - 56px - env(safe-area-inset-top));padding-top:18px;padding-bottom:calc(90px + env(safe-area-inset-bottom))}
+.wall{min-height:calc(var(--high) - 56px - env(safe-area-inset-top));padding:0 12px;padding-bottom:calc(90px + env(safe-area-inset-bottom))}
 .wall:has(#wallsaid){padding-bottom:calc(65px + env(safe-area-inset-bottom))}
 body:has(#news button) .wall{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
-.wall article{padding:16px 0;border-bottom:1px solid var(--line)}
+.white.wall{background:#e9e9e9}
+.wall article{margin-top:12px;padding:15px 16px 16px;border-radius:16px;background:#fff;box-shadow:0 1px 2px rgb(0 0 0/.14)}
 .by{display:flex;align-items:center;gap:12px}
 .by>div{flex:1;min-width:0}
 .by b{display:block;font-size:18px;line-height:1.25;font-weight:700;overflow-wrap:anywhere}
 .by small,.said small{font-size:14px;color:var(--soft)}
 .by .link,.said .link{min-height:0;padding:6px 0;font-size:14px;color:var(--soft);text-decoration-thickness:1px;text-decoration-color:currentColor;text-underline-offset:3px}
-.by .link{align-self:flex-start;padding:10px 0 10px 10px}
+.by .link{align-self:flex-start;padding:4px 0 10px 8px}
 .wall .text,.said p{white-space:pre-line;overflow-wrap:anywhere}
 .wall .text{margin-top:9px;font-size:18px;line-height:1.4}
 .news{margin-top:10px;padding:11px 14px;background:var(--lime);color:#191919;font-size:20px;font-weight:800;font-style:italic;text-transform:uppercase;line-height:1.2}
@@ -403,7 +404,12 @@ body:has(#news button) .wall{padding-bottom:calc(150px + env(safe-area-inset-bot
 .likes button:disabled{opacity:1}
 .likes [aria-pressed=true]{border-color:#191919;background:var(--lime)}
 .likes .fresh::after{content:"";position:absolute;top:-4px;right:-2px;width:13px;height:13px;border-radius:50%;background:var(--miss);border:2px solid #fff}
-/* Writing: a soft pill that opens up when tapped */
+/* Writing: a soft pill that opens up when tapped. New posts are written on a lime strip at the top */
+.say.big{margin:0 -12px 16px;padding:18px 16px 20px;background:var(--lime)}
+.say.big .box{border-color:#fff;background:#fff}
+.say.edit{margin-top:10px}
+.send span{margin-right:auto}
+.send .cancel,.say:not(.full) .send .cancel{background:none;color:#191919;text-decoration:underline;padding:0 10px}
 .say{display:flex;align-items:flex-start;gap:10px}
 .say .box{flex:1;min-width:0;border:2px solid #efefef;border-radius:24px;background:#efefef}
 .say .box:focus-within,.say.full .box{border-color:#191919;background:#fff}
@@ -419,16 +425,20 @@ body:has(#news button) .wall{padding-bottom:calc(150px + env(safe-area-inset-bot
 .send svg{width:20px;height:20px;fill:currentColor}
 #wallsaid{min-height:120px;padding:6px 0 18px}
 #wallsaid>.quiet,#walllist>.quiet{padding:22px 0;text-align:center}
-#wallsaid~.say{position:sticky;bottom:calc(65px + env(safe-area-inset-bottom));margin:0 -20px;padding:10px 20px;background:#fff;border-top:1px solid var(--line)}
+#wallsaid~.say{position:sticky;bottom:calc(65px + env(safe-area-inset-bottom));margin:0 -12px;padding:10px 12px;background:#fff;border-top:1px solid var(--line)}
 body:has(#news button) #wallsaid~.say{bottom:calc(128px + env(safe-area-inset-bottom))}
-#wallback{padding-top:0}
-#wallback+#wallpost article{padding-top:6px}
+#wallback{margin:4px 4px 0}
+#wallback+#wallpost article{margin-top:4px}
 #wallmore{width:100%;margin-top:20px;background:none;cursor:pointer}
 .said{display:flex;align-items:flex-end;gap:10px;margin-top:12px}
 .said .face{flex:none}
-.said>div{max-width:78%;min-width:0;padding:9px 15px;border-radius:18px;background:#efefef}
+.said>div{max-width:78%;min-width:0;padding:9px 15px;border-radius:18px;background:#fff}
 .said b{display:block;font-size:14px;font-weight:700;overflow-wrap:anywhere}
 .said .link{margin-left:10px}
+.by .link+.link{padding-left:4px}
+.said.editing{display:block}
+.said.editing>.say{max-width:none;margin:0;padding:0;background:none}
+.said.editing .box{max-width:none}
 .said.mine{justify-content:flex-end}
 .said.mine>div{background:var(--lime);--soft:#3b4600}
 /* While typing, the keyboard needs the room more than the tabs do */
@@ -464,4 +474,4 @@ body:has(#thewall textarea:focus) #wallsaid~.say{bottom:0}
 @media (max-width:350px){.body{margin-left:-14px;margin-right:-14px}#app{padding-left:14px;padding-right:14px}.scene,.band{margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}.team.big{margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}header{gap:8px;margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}header p{font-size:17px}.plate{font-size:22px}.plate.sx{font-size:16px}thead th:nth-child(n+3){padding-left:9px}h2{font-size:29px}table{font-size:15px}thead th{font-size:12.500px;white-space:nowrap}th,td{padding-left:4px}th:first-child,td:first-child{width:22px;padding-left:5px}th:last-child,td:last-child{padding-right:5px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .sure{font-size:18px;line-height:1.35}
-@media (max-width:350px){.views button{font-size:15px}.tabs button{font-size:12px}#wallsaid~.say{margin:0 -14px;padding-left:14px;padding-right:14px}.likes{gap:5px}.likes button{min-width:46px;padding:3px 9px}}
+@media (max-width:350px){.views button{font-size:15px}.tabs button{font-size:12px}.likes{gap:4px}.likes button{min-width:42px;padding:3px 7px;gap:4px}}

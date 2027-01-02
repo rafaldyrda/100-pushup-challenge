@@ -1148,6 +1148,9 @@ create index if not exists wall_comments_team on private.wall_comments (challeng
 create index if not exists wall_comments_player on private.wall_comments (player_id);
 create index if not exists wall_reactions_player on private.wall_reactions (player_id);
 
+alter table private.wall_posts add column if not exists edited_at timestamptz;
+alter table private.wall_comments add column if not exists edited_at timestamptz;
+
 -- Comments and reactions go with the post, or with the player whose result it was.
 create or replace function private.wall_clean() returns trigger
 language plpgsql security definer set search_path = '' as $$
@@ -1203,7 +1206,7 @@ $$;
 create or replace function private.wall_json(p_me private.players, p_item text, p_player uuid, p_kind text, p_body text, p_at timestamptz, p_leads boolean, p_streak int) returns json
 language sql stable as $$
   select json_build_object('id', p_item, 'player', p_player, 'name', (select name from private.players where id = p_player),
-    'kind', p_kind, 'text', p_body, 'at', p_at, 'first', p_leads, 'streak', p_streak,
+    'kind', p_kind, 'text', p_body, 'edited', exists (select 1 from private.wall_posts where id = case when p_kind = 'post' then substr(p_item, 3)::uuid end and edited_at is not null), 'at', p_at, 'first', p_leads, 'streak', p_streak,
     'likes', coalesce((select json_object_agg(r.kind, r.n) from (select kind, count(*)::int as n from private.wall_reactions
        where challenge_id = p_me.challenge_id and item = p_item group by kind) r), '{}'::json),
     'mine', coalesce((select json_agg(kind) from private.wall_reactions where challenge_id = p_me.challenge_id and item = p_item and player_id = p_me.id), '[]'::json),
@@ -1244,10 +1247,17 @@ begin
   from private.wall_items(v_me.challenge_id) x where x.item = p_item;
   if v_item is null then return private.err('gone', 'That post is no longer there.'); end if;
   return json_build_object('item', v_item, 'comments', coalesce((
-    select json_agg(json_build_object('id', x.id, 'player', x.player_id, 'name', x.name, 'text', x.body, 'at', x.created_at) order by x.created_at, x.id)
+    select json_agg(json_build_object('id', x.id, 'player', x.player_id, 'name', x.name, 'text', x.body, 'edited', x.edited_at is not null, 'at', x.created_at) order by x.created_at, x.id)
     from (select w.*, p.name from private.wall_comments w join private.players p on p.id = w.player_id
           where w.challenge_id = v_me.challenge_id and w.item = p_item order by w.created_at desc limit 200) x), '[]'::json));
 end $$;
+
+-- Tidies a message line by line, with at most one empty line in a row.
+create or replace function private.wall_text(p_text text) returns text
+language sql immutable as $$
+  select btrim(regexp_replace(string_agg(private.tidy(l.line), E'\n' order by l.n), E'\n{3,}', E'\n\n', 'g'), E'\n ')
+  from regexp_split_to_table(left(p_text, 2000), E'\r?\n') with ordinality l(line, n)
+$$;
 
 -- Writes a post, or a comment when p_item is given. The app makes up p_id, so a retry can't post twice.
 create or replace function public.wall_write(p_token text, p_id uuid, p_text text, p_item text default null) returns json
@@ -1258,9 +1268,7 @@ begin
   if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
   select * into v_me from private.players where id = v_me.id for update;   -- one message at a time
   if v_me.blocked_at is not null then return private.err('blocked', 'You''re blocked for cheating, so you can''t log or change anything.'); end if;
-  -- tidied line by line, with at most one empty line in a row
-  select btrim(regexp_replace(string_agg(private.tidy(l.line), E'\n' order by l.n), E'\n{3,}', E'\n\n', 'g'), E'\n ') into v_text
-  from regexp_split_to_table(left(p_text, 2000), E'\r?\n') with ordinality l(line, n);
+  v_text := private.wall_text(p_text);
   if coalesce(v_text, '') = '' then return private.err('text', 'Write something first.'); end if;
   if length(v_text) > 600 then return private.err('text', 'That''s too long. Keep it under 600 characters.'); end if;
   if p_id is null then return private.err('text', 'Write something first.'); end if;
@@ -1292,6 +1300,24 @@ begin
     insert into private.wall_reactions (challenge_id, item, player_id, kind) values (v_me.challenge_id, p_item, v_me.id, p_kind) on conflict do nothing;
   else
     delete from private.wall_reactions where challenge_id = v_me.challenge_id and item = p_item and player_id = v_me.id and kind = p_kind; end if;
+  return json_build_object('ok', true);
+end $$;
+
+-- People can only change what they wrote themselves. The others see that it was edited.
+create or replace function public.wall_edit(p_token text, p_id uuid, p_text text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token); v_text text := private.wall_text(p_text);
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
+  if v_me.blocked_at is not null then return private.err('blocked', 'You''re blocked for cheating, so you can''t log or change anything.'); end if;
+  if coalesce(v_text, '') = '' then return private.err('text', 'Write something first.'); end if;
+  if length(v_text) > 600 then return private.err('text', 'That''s too long. Keep it under 600 characters.'); end if;
+  if not exists (select 1 from private.wall_posts where id = p_id and player_id = v_me.id)
+     and not exists (select 1 from private.wall_comments where id = p_id and player_id = v_me.id) then
+    return private.err('gone', 'That post is no longer there.'); end if;
+  update private.wall_posts set body = v_text, edited_at = clock_timestamp() where id = p_id and player_id = v_me.id and body <> v_text;
+  update private.wall_comments set body = v_text, edited_at = clock_timestamp() where id = p_id and player_id = v_me.id and body <> v_text;
   return json_build_object('ok', true);
 end $$;
 
@@ -1327,7 +1353,7 @@ begin
       'get_reminders','set_reminders','change_name','change_password','leave_challenge','get_sets','organizer_unblock','organizer_close_pot',
       'set_face','get_faces','organizer_remove_face','organizer_set_team',
       'owner_setup','owner_sign_in','owner_sign_out','owner_teams','owner_freeze_team','owner_delete_team',
-      'get_wall','get_wall_post','wall_write','wall_react','wall_delete')
+      'get_wall','get_wall_post','wall_write','wall_react','wall_delete','wall_edit')
   loop
     execute format('revoke all on function %s from public', f);
     execute format('grant execute on function %s to anon', f);
