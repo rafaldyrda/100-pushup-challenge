@@ -886,7 +886,7 @@ language plpgsql as $$
 declare v private.push_config;
 begin
   select * into v from private.push_config where id = 1;
-  if v.sender_url is null or not (exists (select 1 from private.reminders_due()) or exists (select 1 from private.wall_due())) then return; end if;
+  if v.sender_url is null or not (exists (select 1 from private.reminders_due()) or exists (select 1 from private.wall_due()) or exists (select 1 from private.pin_due())) then return; end if;
   perform net.http_post(url := v.sender_url, body := '{}'::jsonb,
     headers := jsonb_build_object('Content-Type', 'application/json', 'x-reminder-secret', v.secret), timeout_milliseconds := 30000);
 end $$;
@@ -939,7 +939,7 @@ end $$;
 -- Only for the sender. Marks what it hands out, so nobody is reminded twice.
 create or replace function public.reminders_take(p_secret text) returns json
 language plpgsql security definer set search_path = '' as $$
-declare v private.push_config; v_items json; v_wall json;
+declare v private.push_config; v_items json; v_wall json; v_pin json;
 begin
   select * into v from private.push_config where id = 1 for update;  -- one sender at a time
   if p_secret is distinct from v.secret then return private.err('secret', 'Not allowed.'); end if;
@@ -955,7 +955,11 @@ begin
   mark as (update private.push_phones ph set wall_before = ph.wall_sent, wall_sent = due.upto
     from due where due.endpoint = ph.endpoint returning ph.endpoint)
   select coalesce(json_agg(due.item), '[]'::json) into v_wall from due join mark using (endpoint);
-  return json_build_object('public_key', v.public_key, 'private_key', v.private_key, 'items', (v_items::jsonb || v_wall::jsonb)::json);
+  with due as materialized (select * from private.pin_due()),
+  mark as (update private.push_phones ph set pin_before = ph.pin_sent, pin_sent = due.upto
+    from due where due.endpoint = ph.endpoint returning ph.endpoint)
+  select coalesce(json_agg(due.item), '[]'::json) into v_pin from due join mark using (endpoint);
+  return json_build_object('public_key', v.public_key, 'private_key', v.private_key, 'items', (v_items::jsonb || v_wall::jsonb || v_pin::jsonb)::json);
 end $$;
 
 create or replace function public.reminders_keys(p_secret text, p_public text, p_private text) returns json
@@ -976,9 +980,11 @@ begin
     welcomed = ph.welcomed and r.kind <> 'welcome',
     morning_sent = case when r.kind = 'morning' then null else ph.morning_sent end,
     evening_sent = case when r.kind = 'evening' then null else ph.evening_sent end
-  from json_to_recordset(p_retry) as r(endpoint text, kind text) where r.endpoint = ph.endpoint and r.kind <> 'wall';
+  from json_to_recordset(p_retry) as r(endpoint text, kind text) where r.endpoint = ph.endpoint and r.kind not in ('wall', 'pin');
   update private.push_phones ph set wall_sent = coalesce(ph.wall_before, ph.wall_sent)
   from json_to_recordset(p_retry) as r(endpoint text, kind text) where r.endpoint = ph.endpoint and r.kind = 'wall';
+  update private.push_phones ph set pin_sent = coalesce(ph.pin_before, ph.pin_sent)
+  from json_to_recordset(p_retry) as r(endpoint text, kind text) where r.endpoint = ph.endpoint and r.kind = 'pin';
   return json_build_object('ok', true);
 end $$;
 
@@ -1165,6 +1171,15 @@ alter table private.wall_comments add column if not exists edited_at timestamptz
 alter table private.wall_comments add column if not exists reply_to uuid references private.wall_comments on delete set null;   -- the comment it answers
 create index if not exists wall_comments_reply on private.wall_comments (reply_to);
 
+-- The organizer can pin one post to the top of the wall.
+alter table private.challenge add column if not exists pinned_post uuid references private.wall_posts on delete set null;
+alter table private.challenge add column if not exists pinned_by uuid references private.players on delete set null;
+alter table private.challenge add column if not exists pinned_at timestamptz;
+alter table private.challenge add column if not exists pin_notify_at timestamptz;     -- when the team was to be told about it, if at all
+alter table private.players add column if not exists pin_seen_at timestamptz;         -- has read whatever was pinned up to here
+alter table private.push_phones add column if not exists pin_sent timestamptz not null default now();
+alter table private.push_phones add column if not exists pin_before timestamptz;
+
 -- Comments and reactions go with the post, or with the player whose result it was.
 create or replace function private.wall_clean() returns trigger
 language plpgsql security definer set search_path = '' as $$
@@ -1238,7 +1253,15 @@ language sql stable as $$
             and created_at > coalesce(p_me.wall_seen_at, p_me.created_at)))::int
 $$;
 
--- The newest 30, or the 30 before p_before.
+-- What's pinned, for the strip on the Today page. 'fresh' until this player has opened it.
+create or replace function private.pin_json(p_me private.players) returns json
+language sql stable as $$
+  select json_build_object('item', 'p:' || w.id, 'by', (select name from private.players where id = c.pinned_by), 'text', left(regexp_replace(w.body, '\s+', ' ', 'g'), 200),
+    'fresh', c.pinned_by is distinct from p_me.id and (p_me.pin_seen_at is null or p_me.pin_seen_at < c.pinned_at))
+  from private.challenge c join private.wall_posts w on w.id = c.pinned_post where c.id = p_me.challenge_id
+$$;
+
+-- The newest 30, or the 30 before p_before, and the pinned post.
 create or replace function public.get_wall(p_token text, p_before timestamptz default null) returns json
 language plpgsql security definer set search_path = '' as $$
 declare v_me private.players := private.whoami(p_token); v_items json; v_more boolean;
@@ -1249,7 +1272,9 @@ begin
   select coalesce(json_agg(private.wall_json(v_me, x.item, x.player_id, x.kind, x.body, x.at, x.leads, x.streak) order by x.n) filter (where x.n <= 30), '[]'::json),
     count(*) > 30 into v_items, v_more from x;
   if p_before is null then update private.players set wall_seen_at = clock_timestamp() where id = v_me.id; end if;
-  return json_build_object('items', v_items, 'more', v_more);
+  return json_build_object('items', v_items, 'more', v_more, 'pin', private.pin_json(v_me), 'pinned', (
+    select private.wall_json(v_me, 'p:' || w.id, w.player_id, 'post', w.body, w.created_at, false, null)
+    from private.challenge c join private.wall_posts w on w.id = c.pinned_post where c.id = v_me.challenge_id));
 end $$;
 
 create or replace function public.get_wall_post(p_token text, p_item text) returns json
@@ -1295,6 +1320,20 @@ language sql stable as $$
     'kind', 'wall', 'name', news.name, 'reply', news.reply, 'count', news.total, 'item', news.item, 'comment', news.id,
     'text', case when length(news.body) > 140 then left(regexp_replace(news.body, '\s+', ' ', 'g'), 139) || '…' else regexp_replace(news.body, '\s+', ' ', 'g') end)
   from news where news.n = 1
+$$;
+
+-- Phones that should hear about a newly pinned post, if the organizer asked for it. Not between 10 p.m. and 6 a.m.
+create or replace function private.pin_due() returns table (endpoint text, upto timestamptz, item json)
+language sql stable as $$
+  select ph.endpoint, c.pin_notify_at, json_build_object('endpoint', ph.endpoint, 'p256dh', ph.p256dh, 'auth', ph.auth, 'lang', ph.lang,
+    'kind', 'pin', 'name', a.name, 'item', 'p:' || w.id, 'comment', w.id,
+    'text', case when length(w.body) > 140 then left(regexp_replace(w.body, '\s+', ' ', 'g'), 139) || '…' else regexp_replace(w.body, '\s+', ' ', 'g') end)
+  from private.challenge c join private.wall_posts w on w.id = c.pinned_post join private.players a on a.id = c.pinned_by
+  join private.players p on p.challenge_id = c.id and p.blocked_at is null and p.id <> c.pinned_by
+  join private.push_phones ph on ph.player_id = p.id and ph.pin_sent < c.pin_notify_at
+  where c.frozen_at is null and c.pin_notify_at > clock_timestamp() - interval '12 hours'
+    and (p.pin_seen_at is null or p.pin_seen_at < c.pinned_at)
+    and (private.clock() at time zone p.tz)::time >= '06:00' and (private.clock() at time zone p.tz)::time < '22:00'
 $$;
 
 -- Tidies a message line by line, with at most one empty line in a row.
@@ -1384,13 +1423,45 @@ begin
   return json_build_object('ok', true);
 end $$;
 
--- The same screen as before, plus the number for the Wall tab.
+-- One pinned post per team: pinning another one replaces it.
+create or replace function public.wall_pin(p_token text, p_id uuid, p_on boolean, p_notify boolean default false) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token);
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  if private.frozen(v_me.challenge_id) then return private.err('frozen', 'This team is frozen. Nothing can be changed right now.'); end if;
+  if not v_me.is_organizer then return private.err('organizer', 'Only the organizer can do that.'); end if;
+  if v_me.blocked_at is not null then return private.err('blocked', 'You''re blocked for cheating, so you can''t log or change anything.'); end if;
+  if not coalesce(p_on, false) then
+    update private.challenge set pinned_post = null, pinned_by = null, pinned_at = null, pin_notify_at = null where id = v_me.challenge_id and pinned_post = p_id;
+    return public.get_wall(p_token);
+  end if;
+  if not exists (select 1 from private.wall_posts where id = p_id and challenge_id = v_me.challenge_id) then
+    return private.err('gone', 'That post is no longer there.'); end if;
+  update private.challenge set pinned_post = p_id, pinned_by = v_me.id, pinned_at = clock_timestamp(), pin_notify_at = case when p_notify then clock_timestamp() end
+   where id = v_me.challenge_id and pinned_post is distinct from p_id;      -- a retry changes nothing
+  if found and p_notify then begin perform private.send_reminders(); exception when others then null; end; end if;
+  return public.get_wall(p_token);
+end $$;
+
+-- This player has read the pinned post, so the strip on the Today page goes away.
+create or replace function public.wall_pin_seen(p_token text, p_item text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_me private.players := private.whoami(p_token);
+begin
+  if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
+  update private.players p set pin_seen_at = c.pinned_at from private.challenge c
+   where p.id = v_me.id and c.id = p.challenge_id and 'p:' || c.pinned_post = p_item;
+  return json_build_object('ok', true);
+end $$;
+
+-- The same screen as before, plus the number for the Wall tab and the pinned post.
 create or replace function public.get_board(p_token text) returns json
 language plpgsql security definer set search_path = '' as $$
 declare v_me private.players := private.whoami(p_token);
 begin
   if v_me.id is null then return private.err('session', 'Please sign in again.'); end if;
-  return (left(private.board(v_me)::text, -1) || ', "wall_new" : ' || private.wall_new(v_me) || '}')::json;
+  return (left(private.board(v_me)::text, -1) || ', "wall_new" : ' || private.wall_new(v_me) || ', "pin" : ' || coalesce(private.pin_json(v_me)::text, 'null') || '}')::json;
 end $$;
 
 revoke all on all functions in schema private from public;
@@ -1404,7 +1475,7 @@ begin
       'get_reminders','set_reminders','change_name','change_password','leave_challenge','get_sets','organizer_unblock','organizer_close_pot',
       'set_face','get_faces','organizer_remove_face','organizer_set_team',
       'owner_setup','owner_sign_in','owner_sign_out','owner_teams','owner_freeze_team','owner_delete_team',
-      'get_wall','get_wall_post','wall_write','wall_react','wall_delete','wall_edit')
+      'get_wall','get_wall_post','wall_write','wall_react','wall_delete','wall_edit','wall_pin','wall_pin_seen')
   loop
     execute format('revoke all on function %s from public', f);
     execute format('grant execute on function %s to anon', f);

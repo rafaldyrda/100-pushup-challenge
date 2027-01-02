@@ -47,6 +47,7 @@ async function call(fn, args) {
 
 function accept(b) {
   if ("wall_new" in b) { if (tab !== "wall" || document.hidden) wall.unread = b.wall_new; delete b.wall_new; drawUnread(); }
+  if (!("pin" in b)) { b.pin = board?.pin ?? null; if (!board) setTimeout(() => refresh(true), 1500); }      // only get_board knows what's pinned
   board = b; version++; lastSync = Date.now();
   if (pending && b.players.find(p => p.id === b.me).sets.some(s => s.id === pending.id)) pending = null;   // it did arrive
   midnight = Date.now() + b.seconds_left * 1000;
@@ -566,7 +567,7 @@ function showTab(name) {
   tab = name;
   app.querySelectorAll("[data-page]").forEach(x => x.hidden = x.dataset.page !== tab);
   app.querySelectorAll("[data-tab]").forEach(b => b.dataset.tab === tab ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
-  if (tab === "wall") { wall.post = wall.editing = null; drawWall(); if (!wall.opening) loadWall(); }
+  if (tab === "wall") { wall.post = wall.editing = null; wall.pinOpen = false; drawWall(); if (!wall.opening) loadWall(); }
   scrollTo(0, 0);
 }
 function showView(name) {
@@ -601,7 +602,7 @@ function home() {
   const row = (id, title, note, extra = "") => `<button id="${id}" ${extra}><b>${title}</b>${note ? `<span>${note}</span>` : ""}</button>`;
   const going = !after && !c.frozen, remind = !c.frozen && !me.cheater, on = [!after && reminders?.morning && t("6 a.m."), !after && reminders?.evening && t("8 p.m."), reminders?.replies && t("Wall")].filter(Boolean);
   const stage = after && podium(order, me);       // the winners, once the results are final
-  app.innerHTML = page("today", `
+  app.innerHTML = page("today", `${board.pin?.fresh ? `<button class="pinbar" id="pinbar">${PIN}<span><b>${pinnedBy()}</b><span>${esc(board.pin.text)}</span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>` : ""}
   <div class="scene${stage ? " stage" : ""}">${stage ? "" : GYM}<header><p>${when}</p>${langSwitch(true)}<button class="link" id="menu">${esc(me.name)}</button></header>
     ${c.team ? `<p class="team big" style="--n:${teamWidth(c.team)}">${esc(c.team)}</p>` : me.organizer && !after && !c.frozen ? `<p class="team"><button class="link" id="nameteam">${t("Name your team")}</button></p>` : ""}
   ${stage ? stage : after ? finish(order, me) : `
@@ -646,6 +647,7 @@ function home() {
   <nav class="tabs"><div>${TABS.map(([k, name, icon]) => `<button data-tab="${k}" ${k === tab ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${t(k === "today" && after ? "Results" : name)}${k === "wall" ? `<i class="badge" id="unread"></i>` : ""}</button>`).join("")}</div></nav>`;
 
   drawWall(); drawUnread();
+  if ($("#pinbar")) $("#pinbar").onclick = () => { showTab("wall"); wall.pinOpen = true; fillWall(); pinSeen(); };
   if ($("#reveal")) $("#reveal").onclick = reveal;
   if ($("#sharewin")) { $("#sharewin").onclick = sharePodium; setTimeout(podiumPicture, 1200); }      // made in advance, because phones only share straight after a tap
   if (body && body.dataset.lang === lang) $(".muscles")?.replaceWith(body);
@@ -874,7 +876,7 @@ function fireworks(cv, rockets, over) {
 
 // ---------- The Wall ----------
 // Results post themselves (the database works them out); people react, comment and write their own.
-const newWall = () => ({ items: null, more: false, post: null, comments: null, text: "", reply: "", edit: "", editing: null, to: null, hit: null, opening: null, menu: null, at: 0, unread: 0, edits: 0, held: false, sending: false, failed: false, back: 0, retry: null });
+const newWall = () => ({ items: null, pinned: null, pinOpen: false, more: false, post: null, comments: null, text: "", reply: "", edit: "", editing: null, to: null, hit: null, opening: null, menu: null, at: 0, unread: 0, edits: 0, held: false, sending: false, failed: false, back: 0, retry: null });
 let wall = newWall();
 const LIKES = [["clap", "👏", "Clap"], ["fire", "🔥", "Fire"], ["strong", "💪", "Strong"], ["laugh", "😂", "Funny"]];
 const writing = () => document.activeElement?.matches("#thewall textarea");
@@ -891,14 +893,23 @@ const wallTime = at => {
 const wallFace = (x, size) => face(board.players.find(p => p.id === x.player) || { id: x.player, name: x.name }, size);
 const mayEdit = x => canWrite() && x.player === board.me;
 // Three dots, for whoever may change or delete this message
-const wallDots = (x, id) => mayDelete(x) ? `<button class="dots" data-menu="${esc(id)}" data-own="${mayEdit(x) ? 1 : ""}" aria-haspopup="menu" aria-expanded="${wall.menu === id}" aria-label="${t("Options")}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>` : "";
+const PIN = `<svg class="pin" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8l-1 7 3.500 4h-13L9 10z"/><path d="M12 14v7"/></svg>`;
+const pinnedBy = () => board.pin.by ? t("Pinned by {name}", { name: esc(board.pin.by) }) : t("Pinned");
+function pinSeen() {
+  if (!board.pin?.fresh) return;
+  board.pin.fresh = false; version++; $("#pinbar")?.remove();
+  call("wall_pin_seen", { p_token: store.get(), p_item: board.pin.item }).catch(() => {});      // if it fails, the strip just comes back
+}
+const wallDots = (x, id, post) => mayDelete(x) ? `<button class="dots" data-menu="${esc(id)}" data-pin="${post && board.players.find(p => p.id === board.me).organizer ? board.pin?.item === x.id ? "off" : "on" : ""}" data-own="${mayEdit(x) ? 1 : ""}" aria-haspopup="menu" aria-expanded="${wall.menu === id}" aria-label="${t("Options")}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>` : "";
 const mayDelete = x => canWrite() && (x.player === board.me || board.players.find(p => p.id === board.me).organizer);
+// A pinned post in the list shows three lines, and the rest when it's opened.
 function wallItem(x, alone) {
+  const pinned = board.pin?.item === x.id, short = pinned && !alone && !wall.pinOpen && wall.editing !== x.id.slice(2);
   const done = t("{goal} done", { goal: board.challenge.goal });
-  const id = x.id.slice(2), says = x.kind === "post" && wall.editing === id ? wallBox("edit", "Edit your message", "Save") : x.kind === "post" ? `<p class="text">${esc(x.text)}</p>`
+  const id = x.id.slice(2), says = x.kind === "post" && wall.editing === id ? wallBox("edit", "Edit your message", "Save") : x.kind === "post" ? `<p class="text${short ? " short" : ""}">${esc(x.text)}</p>`
     : `<div class="news${x.kind === "rest" ? " rested" : ""}">${[x.kind === "rest" ? t("Taking a rest day") : done, x.first && t("First one of the day!"), x.streak && t("{n} days in a row", { n: x.streak })].filter(Boolean).map((a, i) => i ? `<small>${a}</small>` : a).join("")}</div>`;
-  return `<article data-item="${esc(x.id)}"><div class="by">${wallFace(x, 44)}<div><b>${esc(x.name)}</b><small>${wallTime(x.at)}${x.edited ? ` (${t("edited")})` : ""}</small></div>${x.kind === "post" && wall.editing !== id ? wallDots(x, id) : ""}</div>${says}
-    <div class="likes">${LIKES.map(([k, icon, name]) => `<button data-like="${k}" aria-pressed="${x.mine.includes(k)}" aria-label="${t(name)}${x.likes[k] ? ": " + x.likes[k] : ""}" ${canWrite() ? "" : "disabled"}>${icon}${x.likes[k] ? `<span>${x.likes[k]}</span>` : ""}</button>`).join("")}</div>${alone ? "" : `${x.comments ? `<button class="link talk" data-open>${x.comments === 1 ? t("1 comment") : t("{n} comments", { n: x.comments })}${x.fresh ? `<i aria-label="${t("New")}"></i>` : ""}</button>` : ""}${canWrite() ? `<div class="reply-to">${face(board.players.find(p => p.id === board.me), 34)}<button data-open="write">${t("Write a comment…")}</button></div>` : ""}`}</article>`;
+  return `<article data-item="${esc(x.id)}"${pinned ? ` class="pinned"` : ""}>${pinned ? `<div class="pin-top">${PIN}${pinnedBy()}</div>` : ""}<div class="by">${wallFace(x, 44)}<div><b>${esc(x.name)}</b><small>${wallTime(x.at)}${x.edited ? ` (${t("edited")})` : ""}</small></div>${x.kind === "post" && wall.editing !== id ? wallDots(x, id, true) : ""}</div>${says}
+    ${short ? `<button class="unfold" data-unfold="1" aria-expanded="false"><span>${t("Show more")}</span>${x.fresh ? `<i aria-label="${t("New")}"></i>` : ""}</button></article>` : `<div class="likes">${LIKES.map(([k, icon, name]) => `<button data-like="${k}" aria-pressed="${x.mine.includes(k)}" aria-label="${t(name)}${x.likes[k] ? ": " + x.likes[k] : ""}" ${canWrite() ? "" : "disabled"}>${icon}${x.likes[k] ? `<span>${x.likes[k]}</span>` : ""}</button>`).join("")}</div>${alone ? "" : `${x.comments ? `<button class="link talk" data-open>${x.comments === 1 ? t("1 comment") : t("{n} comments", { n: x.comments })}${x.fresh ? `<i aria-label="${t("New")}"></i>` : ""}</button>` : ""}${canWrite() ? `<div class="reply-to">${face(board.players.find(p => p.id === board.me), 34)}<button data-open="write">${t("Write a comment…")}</button></div>` : ""}${pinned && wall.pinOpen ? `<button class="unfold" data-unfold="" aria-expanded="true">${t("Show less")}</button>` : ""}`}</article>`}`;
 }
 const WALL_MAX = 600;      // the database has the same limit
 // Whom the comment answers, above the box
@@ -945,13 +956,21 @@ function fillWall() {
   } else {
     if (!$("#walllist")) return;
     $("#walllist").innerHTML = !wall.items ? `<p class="quiet">${wall.failed ? `${t("Can't reach the scoreboard. Check your connection and try again.")} <button class="link" id="wallagain">${t("Try again")}</button>` : t("Loading…")}</p>`
-      : !wall.items.length ? `<p class="quiet">${t("Nothing here yet. Finish your 100 or write the first message.")}</p>`
-      : wall.items.map(x => wallItem(x)).join("") + (wall.more ? `<button class="outline" id="wallmore">${t("Show older")}</button>` : "");
+      : !wall.items.length && !wall.pinned ? `<p class="quiet">${t("Nothing here yet. Finish your 100 or write the first message.")}</p>`
+      : [wall.pinned, ...wall.items.filter(x => x.id !== wall.pinned?.id)].filter(Boolean).map(x => wallItem(x)).join("") + (wall.more ? `<button class="outline" id="wallmore">${t("Show older")}</button>` : "");
     if ($("#wallagain")) $("#wallagain").onclick = () => { wall.failed = false; fillWall(); loadWall(); };
     if ($("#wallmore")) $("#wallmore").onclick = e => { e.target.disabled = true; loadWall(wall.items.at(-1).at); };
   }
+  const brief = $("#walllist .short"), all = brief && brief.scrollHeight <= brief.clientHeight + 1;
+  if (all && canWrite()) $("#walllist .unfold span").textContent = t("React or comment");
+  if (all && tab === "wall" && !document.hidden) pinSeen();      // it's all there to read
+  $("#thewall").querySelectorAll("[data-unfold]").forEach(b => b.onclick = () => {
+    wall.pinOpen = !!b.dataset.unfold; wall.pinned.fresh = false; fillWall(); pinSeen();
+    if (!wall.pinOpen) $("#walllist .pinned").scrollIntoView({ block: "nearest" });
+    $("#walllist .unfold")?.focus({ preventScroll: true });
+  });
   $("#thewall").querySelectorAll("[data-item]").forEach(a => {
-    const x = wall.post || wall.items.find(i => i.id === a.dataset.item);
+    const x = wall.post || (wall.pinned?.id === a.dataset.item ? wall.pinned : wall.items.find(i => i.id === a.dataset.item));
     a.querySelectorAll("[data-like]").forEach(b => b.onclick = () => like(x, b.dataset.like));
     a.querySelectorAll("[data-open]").forEach(b => b.onclick = () => {
       wall.back = scrollY; x.fresh = false; wall.post = x; wall.comments = wall.editing = wall.to = wall.hit = null; wall.reply = ""; wall.retry = null;
@@ -969,10 +988,12 @@ function fillWall() {
 }
 // Takes in an answer from the database. Posts further down that were already loaded stay.
 function takeWall(r, older) {
-  if (r.item) { wall.post = r.item; wall.comments = r.comments; const i = wall.items?.findIndex(x => x.id === r.item.id); if (i >= 0) wall.items[i] = { ...r.item, fresh: false }; }
+  if (r.item) { wall.post = r.item; wall.comments = r.comments; const i = wall.items?.findIndex(x => x.id === r.item.id); if (i >= 0) wall.items[i] = { ...r.item, fresh: false }; if (wall.pinned?.id === r.item.id) wall.pinned = { ...r.item, fresh: false }; }
   else {
     const fresh = new Set((wall.items || []).filter(x => x.fresh).map(x => x.id));       // stays marked until it's opened
     r.items.forEach(x => x.fresh ||= fresh.has(x.id));
+    if (r.pinned && r.pinned.id === wall.pinned?.id) r.pinned.fresh ||= wall.pinned.fresh;
+    wall.pinned = r.pinned || null; board.pin = r.pin || null;
     if (older) { const have = new Set(wall.items.map(x => x.id)); wall.items.push(...r.items.filter(x => !have.has(x.id))); wall.more = r.more; }
     else {
       const last = r.items.at(-1)?.at, tail = r.more ? (wall.items || []).filter(x => x.at < last) : [];
@@ -1009,7 +1030,7 @@ async function openPost(item, comment) {
     const r = await call("get_wall_post", { p_token: store.get(), p_item: item });
     if (mine !== wall || now !== wall.opening || tab !== "wall" || wall.post) return;
     wall.edits++; wall.back = 0; wall.comments = wall.editing = wall.to = wall.retry = null; wall.reply = ""; wall.hit = comment; wall.post = r.item;
-    drawWall(); takeWall(r);
+    drawWall(); takeWall(r); if (item === board.pin?.item) pinSeen();
     $(`[data-said="${comment}"]`)?.scrollIntoView({ block: "center" });
   } catch (e) { if (mine === wall && now === wall.opening) { wall.opening = null; handle(e); if (board && tab === "wall" && !wall.post) loadWall(); } }
   finally { if (now === wall.opening) wall.opening = null; }
@@ -1043,14 +1064,35 @@ function openWallMenu(b) {
   closeMenu();
   const id = b.dataset.menu, box = document.body.appendChild(document.createElement("div"));
   box.className = "pop"; box.setAttribute("role", "menu");
-  box.innerHTML = `${b.dataset.own ? `<button role="menuitem" data-edit><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.500L16.500 4 20 7.500 8.500 19z"/></svg>${t("Edit")}</button>` : ""}<button role="menuitem" data-delete><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 6.500h15M9.500 6V4h5v2M6.500 6.500l1 13.500h9l1-13.500M10.500 10.500v6M13.500 10.500v6"/></svg>${t("Delete")}</button>`;
+  box.innerHTML = `${b.dataset.pin ? `<button role="menuitem" data-dopin>${PIN}${t(b.dataset.pin === "on" ? "Pin to top" : "Unpin")}</button>` : ""}${b.dataset.own ? `<button role="menuitem" data-edit><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.500L16.500 4 20 7.500 8.500 19z"/></svg>${t("Edit")}</button>` : ""}<button role="menuitem" data-delete><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 6.500h15M9.500 6V4h5v2M6.500 6.500l1 13.500h9l1-13.500M10.500 10.500v6M13.500 10.500v6"/></svg>${t("Delete")}</button>`;
   const at = b.getBoundingClientRect(), up = at.bottom + box.offsetHeight + 80 > innerHeight;      // opens upwards near the tabs
   box.style.top = scrollY + (up ? at.top - box.offsetHeight - 5 : at.bottom + 5) + "px";
   box.style.left = Math.min(Math.max(12, at.left > innerWidth / 2 ? at.right - box.offsetWidth : at.left), innerWidth - box.offsetWidth - 12) + "px";
   wall.menu = id; b.setAttribute("aria-expanded", "true");
+  if ($("[data-dopin]", box)) $("[data-dopin]", box).onclick = () => { closeMenu(); b.dataset.pin === "on" ? askPin(id) : pinPost(id, false); };
   if ($("[data-edit]", box)) $("[data-edit]", box).onclick = () => { closeMenu(); startEdit(id); };
   $("[data-delete]", box).onclick = () => { closeMenu(); unpost(id); };
   $("button", box).focus({ preventScroll: true });
+}
+function askPin(id) {
+  open(t("Pin this post for everyone?"), `<p>${t("It stays at the top of the Wall until you unpin it.")}${board.pin ? " " + t("It replaces the post that's pinned now.") : ""}</p>
+    <label class="pot-choice" style="margin-top:16px"><input type="checkbox" id="pintell"><span><b>${t("Notify everyone")}</b><small>${t("Sends a notification to teammates who have them turned on. Between 10 p.m. and 6 a.m. it waits until morning.")}</small></span></label>
+    <div class="ask"><button class="solid" id="pinyes">${t("Pin to top")}</button><button class="outline" id="pinno">${t("Cancel")}</button></div>`);
+  $("#pinno").onclick = () => sheet.close();
+  $("#pinyes").onclick = async () => {
+    const b = $("#pinyes"); b.disabled = true;
+    if (await pinPost(id, true, $("#pintell").checked)) sheet.close(); else if (b.isConnected) b.disabled = false;
+  };
+}
+async function pinPost(id, on, tell = false) {
+  const mine = wall; wall.edits++;
+  try {
+    const r = await call("wall_pin", { p_token: store.get(), p_id: id, p_on: on, p_notify: tell });
+    if (mine !== wall) return true;
+    wall.edits++; version++; wall.pinOpen = false; takeWall(r);      // a score answer from before this would bring the old one back
+    if (wall.post) loadWall(); else if (on) scrollTo(0, 0);
+    toast(t(on ? "Pinned for everyone" : "Unpinned")); return true;
+  } catch (e) { if (mine === wall) handle(e); }
 }
 function closeMenu(back) {
   const b = wall.menu && $(`[data-menu="${wall.menu}"]`);
@@ -1063,7 +1105,7 @@ document.addEventListener("click", e => {       // a tap elsewhere only closes t
 }, true);
 document.addEventListener("keydown", e => { if (wall.menu && e.key === "Escape") closeMenu(true); });
 function startEdit(id) {
-  const x = wall.comments?.find(c => c.id === id) || (wall.post?.id === "p:" + id ? wall.post : wall.items?.find(i => i.id === "p:" + id));
+  const x = wall.comments?.find(c => c.id === id) || [wall.post, wall.pinned, ...wall.items || []].find(i => i?.id === "p:" + id);
   if (!x) return loadWall();
   wall.editing = id; wall.edit = x.text; fillWall();
   const a = $("[data-draft=edit]"); a.focus(); a.setSelectionRange(a.value.length, a.value.length);
@@ -1076,7 +1118,7 @@ async function saveEdit() {
   try {
     await call("wall_edit", { p_token: store.get(), p_id: wall.editing, p_text: text });
     if (mine !== wall) return;
-    const id = wall.editing, old = [wall.post, ...wall.items || [], ...wall.comments || []].filter(x => x && (x.id === id || x.id === "p:" + id));
+    const id = wall.editing, old = [wall.post, wall.pinned, ...wall.items || [], ...wall.comments || []].filter(x => x && (x.id === id || x.id === "p:" + id));
     old.forEach(x => { x.text = text; x.edited = true; });
     wall.edits++; stopEdit();
   } catch (e) { if (mine === wall) { handle(e); if (e.code === "gone") stopEdit(); } }
@@ -1089,6 +1131,7 @@ async function unpost(id) {
     await call("wall_delete", { p_token: store.get(), p_id: id });
     if (mine !== wall) return;
     wall.edits++; wall.items = wall.items?.filter(x => x.id !== "p:" + id);
+    if (board.pin?.item === "p:" + id) wall.pinned = board.pin = null;
     if (wall.post?.id === "p:" + id) { wall.post = null; drawWall(); }
     toast(t("Deleted")); loadWall();
   } catch (e) { if (mine === wall) handle(e); }

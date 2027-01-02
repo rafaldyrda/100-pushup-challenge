@@ -1,4 +1,4 @@
-// Sends the 6 a.m. and 8 p.m. reminders, and news about replies and comments on the Wall. A Supabase Edge Function, woken by the database
+// Sends the 6 a.m. and 8 p.m. reminders, and news about replies, comments and pinned posts on the Wall. A Supabase Edge Function, woken by the database
 // (see "Reminders" in database/setup.sql). It holds no keys: they live in the database.
 import { encrypt, makeKeys, signature } from "./push.js";
 
@@ -14,6 +14,7 @@ function text(i: Item) {
     ? [pl ? `Nowe komentarze dla Ciebie: ${i.count}` : `${i.count} new comments for you`, `${i.name}: ${i.text}`]
     : [i.reply ? (pl ? `${i.name} odpowiada na Twój komentarz` : `${i.name} replied to you`)
       : (pl ? `${i.name} komentuje Twój wpis` : `${i.name} commented on your post`), i.text];
+  if (i.kind === "pin") return [pl ? `${i.name} przypina wiadomość` : `${i.name} pinned a message`, i.text];
   if (i.kind === "welcome") return pl
     ? ["Powiadomienia są włączone", "Tak będą wyglądać."]
     : ["Notifications are on", "This is what they'll look like."];
@@ -55,9 +56,9 @@ Deno.serve(async (req: Request) => {
           headers: {
             Authorization: await signature(i.endpoint, SITE, job.public_key, job.private_key),
             "Content-Type": "application/octet-stream", "Content-Encoding": "aes128gcm", Urgency: "high",
-            TTL: String((i.kind === "morning" ? 12 : i.kind === "wall" ? 4 : 2) * 3600),
+            TTL: String((i.kind === "morning" ? 12 : i.item ? 4 : 2) * 3600),
           },
-          body: await encrypt(JSON.stringify(i.kind === "wall" ? { title, body, tag: i.comment, item: i.item, comment: i.comment }
+          body: await encrypt(JSON.stringify(i.item ? { title, body, tag: i.kind === "pin" ? "pin" : i.comment, item: i.item, comment: i.comment }
             : { title, body, tag: i.kind === "welcome" ? "welcome" : "today" }), i.p256dh, i.auth),
         });
         await r.body?.cancel();
